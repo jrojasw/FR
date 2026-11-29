@@ -370,6 +370,57 @@ public class BrowserCaptureScraperTests
         Assert.Equal([ImperialSearch, ImperialCategory + "0", ImperialCategory + "36"], requested);
     }
 
+    // Imperial real (nov. 2026): "taladro" redirige a una URL de categoría, no a un estado N-....
+    private const string ImperialProducts = "/ccstore/v1/products?categoryId=000300030352&limit=36&offset=";
+    private const string ImperialStock1 = "/ccstore/v1/stockStatus?products=150182%2C147347";
+    private const string ImperialStock2 = "/ccstore/v1/stockStatus?products=150587";
+
+    [Fact]
+    public void OccGuidedSearch_lee_la_redireccion_a_URL_de_categoria()
+    {
+        var json = Fixture.Read("imperial-guidedsearch-category-redirect.json");
+
+        Assert.Null(OccGuidedSearch.RedirectNavigationState(json));
+        Assert.Equal("000300030352", OccGuidedSearch.RedirectCategoryId(json));
+        Assert.Null(OccGuidedSearch.RedirectCategoryId(Fixture.Read("imperial-guidedsearch-results.json")));
+        Assert.Equal(38, OccGuidedSearch.TotalResults(Fixture.Read("imperial-occ-category-page1.json")));
+    }
+
+    [Fact]
+    public async Task Imperial_sigue_la_redireccion_a_categoria_pagina_con_offset_y_aplica_el_stock()
+    {
+        var requested = new List<string>();
+        var session = new FakeBrowserSession(_ => throw new InvalidOperationException("No debía usarse el navegador"));
+        var services = With(session, req =>
+        {
+            var path = req.RequestUri!.PathAndQuery;
+            requested.Add(path);
+            return path switch
+            {
+                ImperialSearch => FakeHttpHandler.Ok(Fixture.Read("imperial-guidedsearch-category-redirect.json")),
+                ImperialProducts + "0&totalResults=true" => FakeHttpHandler.Ok(Fixture.Read("imperial-occ-category-page1.json")),
+                ImperialProducts + "36&totalResults=true" => FakeHttpHandler.Ok(Fixture.Read("imperial-occ-category-page2.json")),
+                ImperialStock1 => FakeHttpHandler.Ok(Fixture.Read("imperial-occ-stock-page1.json")),
+                _ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound),   // stock de la página 2: falla
+            };
+        });
+
+        var products = await CollectAsync(new ImperialScraper(services, OptionsFor(ImperialScraper.Key, "taladro"), NullLogger<ImperialScraper>.Instance).ScrapeAsync());
+
+        Assert.Equal(["150182", "147347", "150587"], products.Select(p => p.ExternalId));
+        var bd = products[0];
+        Assert.Equal("Black+Decker", bd.Brand);
+        Assert.Equal(54890m, bd.Price);                // precio del SKU: el producto no lo trae
+        Assert.Equal("https://www.imperial.cl/taladros/taladro-inal-12v-plus-32-accesorios-ld12sc-b2c/product/150182", bd.Url);
+        Assert.True(bd.IsAvailable);                   // IN_STOCK
+        Assert.Equal(39027m, products[1].Price);       // oferta del SKU
+        Assert.Equal(130090m, products[1].ListPrice);
+        Assert.False(products[1].IsAvailable);         // OUT_OF_STOCK
+        Assert.True(products[2].IsAvailable);          // sin stock disponible: queda como viene (activo)
+        Assert.Equal([ImperialSearch, ImperialProducts + "0&totalResults=true", ImperialStock1,
+            ImperialProducts + "36&totalResults=true", ImperialStock2], requested);
+    }
+
     [Fact]
     public async Task Imperial_pide_la_API_dentro_de_Chromium_si_HTTP_responde_403()
     {

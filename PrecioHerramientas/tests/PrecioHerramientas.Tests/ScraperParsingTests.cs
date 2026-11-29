@@ -128,8 +128,7 @@ public class ScraperParsingTests
     [Fact]
     public async Task JsonLd_lee_ItemList_de_productos()
     {
-        var document = await BrowsingContext.New(Configuration.Default)
-            .OpenAsync(req => req.Content(Fixture.Read("jsonld.html")).Address("https://tienda.example/buscar"));
+        var document = await PrecioHerramientas.Scrapers.Parsing.HtmlDocuments.OpenAsync(Fixture.Read("jsonld.html"), "https://tienda.example/buscar", CancellationToken.None);
 
         var products = JsonLdProductExtractor.Extract(document, new Uri("https://tienda.example"));
 
@@ -202,14 +201,41 @@ public class ScraperParsingTests
         var http = new FakePageFetcher(url =>
         {
             requested.Add(url);
-            return url.Contains("page=1") ? Fixture.Read("sodimac-search.html") : "<html><script id=\"__NEXT_DATA__\">{\"props\":{\"pageProps\":{\"results\":[]}}}</script></html>";
+            return url.Contains("buscar") ? Fixture.Read("sodimac-search.html") : "<html><script id=\"__NEXT_DATA__\">{\"props\":{\"pageProps\":{\"results\":[]}}}</script></html>";
         });
 
         var products = await CollectAsync(Sodimac(Fetchers(http)).ScrapeAsync());
 
         Assert.Equal(3, products.Count);
         Assert.Equal("https://www.sodimac.cl/sodimac-cl/buscar?Ntt=taladro&page=1", requested[0]);
+        // La búsqueda redirige a una categoría y ahí se pierde "page": la página 2 se pide sobre la categoría.
+        Assert.Equal("https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros?page=2", requested[1]);
         Assert.Equal(2, requested.Count);   // la página 2 vino vacía y se detuvo
+    }
+
+    [Fact]
+    public async Task Sodimac_sigue_paginando_aunque_cada_pagina_empiece_con_el_mismo_patrocinado()
+    {
+        // Página 2 real de Sodimac: repite al comienzo el patrocinado de la página 1 y trae productos nuevos.
+        const string page2 = """
+            <html><script id="__NEXT_DATA__">{"props":{"pageProps":{"results":[
+              {"skuId":"110001X","displayName":"Rotomartillo SDS Plus 800W HR2470","url":"/sodimac-cl/articulo/110001/rotomartillo","prices":[{"type":"internetPrice","price":["149.990"]}]},
+              {"skuId":"440004","displayName":"Taladro de banco 1/2\" 350W","url":"/sodimac-cl/articulo/440004/taladro-banco","prices":[{"type":"internetPrice","price":["89.990"]}]}
+            ]}}}</script></html>
+            """;
+        var requested = new List<string>();
+        var http = new FakePageFetcher(url =>
+        {
+            requested.Add(url);
+            return url.Contains("buscar") ? Fixture.Read("sodimac-search.html")
+                : url.EndsWith("page=2") ? page2
+                : "<html><script id=\"__NEXT_DATA__\">{\"props\":{\"pageProps\":{\"results\":[]}}}</script></html>";
+        });
+
+        var products = await CollectAsync(Sodimac(Fetchers(http)).ScrapeAsync());
+
+        Assert.Equal(["110001X", "220002", "330003", "440004"], products.Select(p => p.ExternalId));
+        Assert.Equal(3, requested.Count);   // página 3 vacía: ahí se detiene
     }
 
     [Fact]

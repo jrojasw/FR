@@ -53,8 +53,7 @@ public class ConstrumartScraperTests
     [Fact]
     public async Task Lee_solo_la_grilla_de_resultados_y_no_el_widget_de_recomendaciones()
     {
-        using var document = await BrowsingContext.New(Configuration.Default)
-            .OpenAsync(req => req.Content(Fixture.Read("construmart-listing.html")).Address(Category));
+        using var document = await PrecioHerramientas.Scrapers.Parsing.HtmlDocuments.OpenAsync(Fixture.Read("construmart-listing.html"), Category, CancellationToken.None);
 
         var parsed = PrecioHerramientas.Scrapers.Parsing.HtmlListingParser.Parse(document, new Uri("https://www.construmart.cl"), ConstrumartScraper.Grid);
 

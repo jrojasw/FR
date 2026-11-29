@@ -1,0 +1,31 @@
+{
+ "endeca:redirect": {
+  "@type": "Redirect",
+  "link": {
+   "url": "https://www.imperial.cl/taladros/category/000300030352"
+  }
+ },
+ "atg:currentSiteProductionURL": "www.imperial.cl",
+ "searchEventSummary": {
+  "@type": "AssemblerRequestEvent",
+  "searchTermsCanonical": "taladro",
+  "searchTermsLemmatized": "taladro",
+  "context": {
+   "priceGroup": [
+    "_default_price_book"
+   ],
+   "catalogId": [
+    "cloudCatalog"
+   ],
+   "locale": [
+    "es"
+   ],
+   "catalogDimensionValueId": [
+    "3061578709"
+   ]
+  },
+  "resultsSummary": [
+   {}
+  ]
+ }
+}

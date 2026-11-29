@@ -72,8 +72,7 @@ public abstract class HtmlListingScraperBase : StoreScraperBase
 
     protected override async IAsyncEnumerable<ScrapedProduct> ScrapeQueryAsync(string query, QueryContext context, [EnumeratorCancellation] CancellationToken ct)
     {
-        var browsing = BrowsingContext.New(Configuration.Default);
-        string? previousFirstId = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         for (int page = 1; page <= Options.MaxPagesPerQuery; page++)
         {
@@ -85,7 +84,7 @@ public abstract class HtmlListingScraperBase : StoreScraperBase
                 yield break;
             }
 
-            using var document = await browsing.OpenAsync(req => req.Content(html).Address(url), ct);
+            using var document = await HtmlDocuments.OpenAsync(html, url, ct);
             var products = ParsePage(document, query);
             if (products.Count == 0)
             {
@@ -94,11 +93,13 @@ public abstract class HtmlListingScraperBase : StoreScraperBase
                 yield break;
             }
 
-            // Algunas tiendas devuelven la última página una y otra vez al pasarse del final.
-            if (products[0].ExternalId == previousFirstId) yield break;
-            previousFirstId = products[0].ExternalId;
+            // Se sigue mientras cada página traiga algo nuevo. Hay tiendas que al pasarse del final
+            // repiten la última página, y otras (Sodimac) que repiten productos patrocinados al
+            // comienzo de todas: comparar solo el primer producto cortaba la paginación en la página 1.
+            var fresh = products.Where(p => seen.Add($"{p.ExternalId}|{p.BranchCode}")).ToList();
+            if (fresh.Count == 0) yield break;
 
-            foreach (var product in products) yield return product;
+            foreach (var product in fresh) yield return product;
             await PoliteDelayAsync(ct);
         }
     }

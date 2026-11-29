@@ -48,8 +48,18 @@ public sealed class SodimacScraper(IServiceProvider services, IOptions<ScraperOp
         WaitFor = "#__NEXT_DATA__",
     };
 
+    // URL de la categoría a la que redirigió cada búsqueda (ver ParsePage).
+    private readonly Dictionary<string, string> _listingUrls = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Página 1: la búsqueda. Sodimac la redirige a una categoría (p. ej. "taladro" →
+    /// /sodimac-cl/lista/cat14080023/Taladros) y en esa redirección pierde "page", así que las
+    /// páginas siguientes se piden sobre la categoría: …/Taladros?page=2.
+    /// </summary>
     protected override string BuildPageUrl(string query, int page) =>
-        new Uri(BaseUri, $"/sodimac-cl/buscar?Ntt={Uri.EscapeDataString(query)}&page={page}").AbsoluteUri;
+        page > 1 && _listingUrls.TryGetValue(query, out var listing)
+            ? listing + (listing.Contains('?') ? "&" : "?") + $"page={page}"
+            : new Uri(BaseUri, $"/sodimac-cl/buscar?Ntt={Uri.EscapeDataString(query)}&page={page}").AbsoluteUri;
 
     // Sin __NEXT_DATA__ suele ser una página de verificación anti-bot.
     protected override bool NeedsBrowser(string html) => !html.Contains("__NEXT_DATA__", StringComparison.Ordinal);
@@ -59,6 +69,7 @@ public sealed class SodimacScraper(IServiceProvider services, IOptions<ScraperOp
         var json = document.QuerySelector("script#__NEXT_DATA__")?.TextContent;
         if (!string.IsNullOrWhiteSpace(json))
         {
+            if (NextDataProductParser.ListingUrl(json) is { } listing) _listingUrls.TryAdd(query, listing);
             try
             {
                 var products = ParseNextData(json);

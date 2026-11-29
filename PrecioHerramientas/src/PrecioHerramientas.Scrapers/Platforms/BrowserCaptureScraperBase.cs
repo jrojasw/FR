@@ -147,7 +147,7 @@ public abstract class BrowserCaptureScraperBase(IServiceProvider services, IOpti
 
     protected async Task<IReadOnlyList<ScrapedProduct>> ParseHtmlAsync(string html, string url, CancellationToken ct)
     {
-        using var document = await BrowsingContext.New(Configuration.Default).OpenAsync(req => req.Content(html).Address(url), ct);
+        using var document = await HtmlDocuments.OpenAsync(html, url, ct);
 
         if (document.QuerySelector("script#__NEXT_DATA__")?.TextContent is { Length: > 0 } nextData
             && CapturedJsonProductParser.Parse(nextData, BaseUri) is { Count: > 0 } fromNext)

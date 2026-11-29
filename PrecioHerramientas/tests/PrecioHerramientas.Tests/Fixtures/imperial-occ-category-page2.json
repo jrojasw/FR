@@ -1,0 +1,37 @@
+{
+ "totalResults": 38,
+ "offset": 36,
+ "limit": 36,
+ "items": [
+  {
+   "id": "150587",
+   "repositoryId": "150587",
+   "displayName": "Taladro percutor inalambrico 13mm (1/2\") 18v carton box",
+   "brand": "Makita",
+   "route": "/taladros/taladro-percutor-inalambrico-13mm-1-2-18v-carton-box/product/150587",
+   "active": true,
+   "listPrice": null,
+   "salePrice": null,
+   "listPrices": {
+    "_default_price_book": null
+   },
+   "salePrices": {
+    "_default_price_book": null
+   },
+   "primaryMediumImageURL": "/ccstore/v1/images/?source=/file/v1579632979037221876/products/150587-1.jpg&height=475&width=475",
+   "childSKUs": [
+    {
+     "repositoryId": "150587",
+     "listPrice": 139990.0,
+     "salePrice": null,
+     "listPrices": {
+      "_default_price_book": 139990.0
+     },
+     "salePrices": {
+      "_default_price_book": null
+     }
+    }
+   ]
+  }
+ ]
+}

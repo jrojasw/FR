@@ -1,0 +1,67 @@
+{
+ "totalResults": 38,
+ "offset": 0,
+ "limit": 36,
+ "items": [
+  {
+   "id": "150182",
+   "repositoryId": "150182",
+   "displayName": "Taladro inal 12v plus + 32 accesorios ld12sc-b2c",
+   "brand": "Black+Decker",
+   "route": "/taladros/taladro-inal-12v-plus-32-accesorios-ld12sc-b2c/product/150182",
+   "active": true,
+   "listPrice": null,
+   "salePrice": null,
+   "listPrices": {
+    "_default_price_book": null
+   },
+   "salePrices": {
+    "_default_price_book": null
+   },
+   "primaryMediumImageURL": "/ccstore/v1/images/?source=/file/v2015400280175751896/products/150182-1.jpg&height=475&width=475",
+   "childSKUs": [
+    {
+     "repositoryId": "150182",
+     "listPrice": 54890.0,
+     "salePrice": null,
+     "listPrices": {
+      "_default_price_book": 54890.0
+     },
+     "salePrices": {
+      "_default_price_book": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "147347",
+   "repositoryId": "147347",
+   "displayName": "Taladro percutor/atornillador 12V GSB 12V-30 Sin batería ni cargador",
+   "brand": "Bosch",
+   "route": "/taladros/taladro-percutor-atornillador-12v-gsb-12v-30-sin-bater%C3%ADa-ni-cargador/product/147347",
+   "active": true,
+   "listPrice": null,
+   "salePrice": null,
+   "listPrices": {
+    "_default_price_book": null
+   },
+   "salePrices": {
+    "_default_price_book": null
+   },
+   "primaryMediumImageURL": "/ccstore/v1/images/?source=/file/v775201473902015302/products/147347-1.jpg&height=475&width=475",
+   "childSKUs": [
+    {
+     "repositoryId": "147347",
+     "listPrice": 130090.0,
+     "salePrice": 39027.0,
+     "listPrices": {
+      "_default_price_book": 130090.0
+     },
+     "salePrices": {
+      "_default_price_book": 39027.0
+     }
+    }
+   ]
+  }
+ ]
+}

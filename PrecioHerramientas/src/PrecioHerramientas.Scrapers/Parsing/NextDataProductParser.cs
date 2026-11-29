@@ -57,6 +57,29 @@ public static partial class NextDataProductParser
     }
 
     /// <summary>
+    /// URL de la página de listado (<c>props.pageProps.canonicalUrl</c>). La búsqueda de Sodimac
+    /// redirige a una categoría y en esa redirección se pierde el número de página: las
+    /// páginas siguientes se piden sobre esta URL.
+    /// </summary>
+    public static string? ListingUrl(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("props", out var props)
+                && props.TryGetProperty("pageProps", out var pageProps)
+                && Str(pageProps, "canonicalUrl") is { } url
+                && Uri.TryCreate(url, UriKind.Absolute, out _)
+                ? url
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Id de una publicación de Falabella/Sodimac a partir de su URL:
     /// <c>/product/{productId}/{nombre}/{skuId}</c> → skuId; sin SKU, el productId.
     /// </summary>

@@ -12,7 +12,9 @@ namespace PrecioHerramientas.Scrapers.Stores;
 /// Imperial (grupo Sodimac), sobre Oracle Commerce Cloud. Usa la misma API que el sitio:
 /// <list type="number">
 /// <item><c>/ccstore/v1/assembler/pages/Default/services/guidedsearch?Ntt={término}&amp;searchType=simple&amp;Nrpp=36</c>
-/// resuelve el término; si es una redirección (p. ej. "taladro" → categoría N-1033696118), se sigue.</item>
+/// resuelve el término; si es una redirección, se sigue. Puede ser a un estado de navegación
+/// (N-1033696118) o a una URL de categoría ("taladro" → /taladros/category/000300030352);
+/// esta última se lista con <c>/ccstore/v1/products?categoryId=000300030352&amp;offset={offset}</c>.</item>
 /// <item><c>.../guidedsearch/_/N-1033696118?Nrpp=36&amp;No={offset}</c> entrega los productos en
 /// <c>records[].records[].attributes</c> (sku.activePrice, sku.availabilityStatus, product.route...)
 /// y el total en <c>totalNumRecs</c>.</item>
@@ -60,6 +62,9 @@ public sealed class ImperialScraper(IServiceProvider services, IOptions<ScraperO
     private string NavigationApiUrl(string state, int offset) =>
         new Uri(BaseUri, $"{GuidedSearch}/_/{state}?Nrpp={PageSize}&No={offset}").AbsoluteUri;
 
+    private string CategoryApiUrl(string categoryId, int offset) =>
+        new Uri(BaseUri, $"/ccstore/v1/products?categoryId={Uri.EscapeDataString(categoryId)}&limit={PageSize}&offset={offset}&totalResults=true").AbsoluteUri;
+
     protected override async IAsyncEnumerable<ScrapedProduct> ScrapeQueryAsync(string query, QueryContext context, [EnumeratorCancellation] CancellationToken ct)
     {
         var first = await FirstPageAsync(query, ct);
@@ -106,6 +111,16 @@ public sealed class ImperialScraper(IServiceProvider services, IOptions<ScraperO
                 if (json is null) return new([], null, null, $"404 en {searchUrl}");
 
                 state = OccGuidedSearch.RedirectNavigationState(json);
+                if (state is null && OccGuidedSearch.RedirectCategoryId(json) is { } categoryId)
+                {
+                    Logger.LogInformation("{Store}: \"{Query}\" redirige a la categoría {Category}", Store.Key, query, categoryId);
+                    var categoryUrl = CategoryApiUrl(categoryId, 0);
+                    json = await FetchAsync(categoryUrl, json: true, ct);
+                    if (json is null) return new([], null, null, $"404 en {categoryUrl}");
+                    var listed = await WithStockAsync(CapturedJsonProductParser.Parse(json, BaseUri), ct);
+                    return new(listed, OccGuidedSearch.TotalResults(json), offset => CategoryApiUrl(categoryId, offset),
+                        listed.Count == 0 ? $"categoría {categoryId} sin productos" : "");
+                }
                 if (state is null)
                 {
                     // Sin redirección: la búsqueda misma trae los resultados.
@@ -128,11 +143,34 @@ public sealed class ImperialScraper(IServiceProvider services, IOptions<ScraperO
         }
     }
 
+    /// <summary>
+    /// /ccstore/v1/products no trae stock: se pide aparte a /ccstore/v1/stockStatus, como hace el
+    /// sitio. Si esa consulta falla, los productos quedan como vienen (disponibles si están activos).
+    /// </summary>
+    private async Task<IReadOnlyList<ScrapedProduct>> WithStockAsync(IReadOnlyList<ScrapedProduct> products, CancellationToken ct)
+    {
+        if (products.Count == 0) return products;
+        var url = new Uri(BaseUri, "/ccstore/v1/stockStatus?products=" + Uri.EscapeDataString(string.Join(',', products.Select(p => p.ExternalId)))).AbsoluteUri;
+        try
+        {
+            var stock = await FetchAsync(url, json: true, ct) is { } json ? OccGuidedSearch.StockByProduct(json) : null;
+            if (stock is null || stock.Count == 0) return products;
+            return products.Select(p => stock.TryGetValue(p.ExternalId, out var available) ? p with { IsAvailable = available } : p).ToList();
+        }
+        catch (HttpRequestException ex)
+        {
+            Logger.LogWarning("{Store}: no se pudo leer el stock ({Message})", Store.Key, ex.Message);
+            return products;
+        }
+    }
+
     private async Task<IReadOnlyList<ScrapedProduct>> PageAsync(string url, CancellationToken ct)
     {
         try
         {
-            return await FetchAsync(url, json: true, ct) is { } json ? CapturedJsonProductParser.Parse(json, BaseUri) : [];
+            if (await FetchAsync(url, json: true, ct) is not { } json) return [];
+            var products = CapturedJsonProductParser.Parse(json, BaseUri);
+            return url.Contains("/ccstore/v1/products?", StringComparison.Ordinal) ? await WithStockAsync(products, ct) : products;
         }
         catch (HttpRequestException ex)
         {

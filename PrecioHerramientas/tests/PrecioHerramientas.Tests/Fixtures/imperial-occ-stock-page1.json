@@ -1,0 +1,34 @@
+{
+ "items": [
+  {
+   "150182": "IN_STOCK",
+   "productSkuInventoryStatus": {
+    "150182": 12
+   },
+   "locationId": null,
+   "stockStatus": "IN_STOCK",
+   "productSkuInventoryDetails": [
+    {
+     "productId": "150182",
+     "availabilityDate": null,
+     "catRefId": "150182"
+    }
+   ]
+  },
+  {
+   "147347": "OUT_OF_STOCK",
+   "productSkuInventoryStatus": {
+    "147347": 0
+   },
+   "locationId": null,
+   "stockStatus": "OUT_OF_STOCK",
+   "productSkuInventoryDetails": [
+    {
+     "productId": "147347",
+     "availabilityDate": null,
+     "catRefId": "147347"
+    }
+   ]
+  }
+ ]
+}
