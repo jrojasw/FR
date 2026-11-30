@@ -31,7 +31,14 @@ public sealed class PriceIngestionService(
     // Basta para una sola instancia de la aplicación, que es el despliegue previsto.
     private static readonly SemaphoreSlim WriteLock = new(1, 1);
 
-    public async Task<IngestionStats> IngestAsync(int storeId, IAsyncEnumerable<ScrapedProduct> items, CancellationToken ct = default)
+    public Task<IngestionStats> IngestAsync(int storeId, IAsyncEnumerable<ScrapedProduct> items, CancellationToken ct = default) =>
+        IngestAsync(storeId, items, markUnseenUnavailable: true, ct);
+
+    /// <param name="markUnseenUnavailable">
+    /// <c>false</c> para tiendas cuyo recorrido no cubre todo su catálogo: lo que no apareció no
+    /// se marca agotado (lo que sí aparece sin stock se guarda agotado igual).
+    /// </param>
+    public async Task<IngestionStats> IngestAsync(int storeId, IAsyncEnumerable<ScrapedProduct> items, bool markUnseenUnavailable, CancellationToken ct = default)
     {
         var stats = new IngestionStats();
         var runStartedAt = clock.UtcNow;
@@ -51,7 +58,8 @@ public sealed class PriceIngestionService(
         if (batch.Count > 0)
             await LockedAsync(() => ProcessBatchAsync(storeId, batch, stats, ct), ct);
 
-        await LockedAsync(() => MarkUnseenOffersAsync(storeId, runStartedAt, availableBefore, stats, ct), ct);
+        if (markUnseenUnavailable)
+            await LockedAsync(() => MarkUnseenOffersAsync(storeId, runStartedAt, availableBefore, stats, ct), ct);
         return stats;
     }
 

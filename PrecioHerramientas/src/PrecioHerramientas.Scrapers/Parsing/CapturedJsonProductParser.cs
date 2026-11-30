@@ -98,9 +98,11 @@ public static class CapturedJsonProductParser
         var route = OccRoute(record, a);
         if (name is null || id is null || route is null) return null;
 
-        var sale = Number(Attr(a, "sku.activePrice")) ?? Number(Attr(a, "sku.salePrice")) ?? Number(Attr(a, "product.salePrice"));
+        // Precio actual: el menor entre el activo y el de oferta (activePrice puede venir con el
+        // precio normal mientras salePrice trae la oferta); el normal va como precio de lista.
+        var sale = Lowest(Number(Attr(a, "sku.activePrice")), Number(Attr(a, "sku.salePrice")), Number(Attr(a, "product.salePrice")));
         var list = Number(Attr(a, "sku.listPrice")) ?? Number(Attr(a, "product.listPrice"));
-        var price = sale is > 0 ? sale : list;
+        var price = sale ?? list;
         if (price is not > 0) return null;
 
         var status = Attr(a, "sku.availabilityStatus") ?? Attr(a, "product.availabilityStatus") ?? Attr(a, "sku.stockStatus");
@@ -171,17 +173,21 @@ public static class CapturedJsonProductParser
 
         var sale = Price(item, "salePrice", "salePrices");
         var list = Price(item, "listPrice", "listPrices");
-        // Si el producto no trae precio, se usa el del primer SKU que lo tenga.
-        if (sale is null && list is null && item.TryGetProperty("childSKUs", out var skus) && skus.ValueKind == JsonValueKind.Array)
+        // La oferta suele estar solo en el SKU (salePrice / salePrices), aunque el producto traiga
+        // el precio de lista: se completa con el primer SKU que tenga precio.
+        if ((sale is null || list is null) && item.TryGetProperty("childSKUs", out var skus) && skus.ValueKind == JsonValueKind.Array)
         {
             foreach (var sku in skus.EnumerateArray())
             {
-                sale = Price(sku, "salePrice", "salePrices");
-                list = Price(sku, "listPrice", "listPrices");
-                if (sale is not null || list is not null) break;
+                var skuSale = Price(sku, "salePrice", "salePrices");
+                var skuList = Price(sku, "listPrice", "listPrices");
+                if (skuSale is null && skuList is null) continue;
+                sale ??= skuSale;
+                list ??= skuList;
+                break;
             }
         }
-        var price = sale is > 0 ? sale : list;
+        var price = Lowest(sale, list);
         if (price is not > 0) yield break;
 
         var image = Str(item, "primaryFullImageURL") ?? Str(item, "primaryMediumImageURL") ?? Str(item, "primaryThumbImageURL");
@@ -199,6 +205,9 @@ public static class CapturedJsonProductParser
             ImageUrl = image is null ? null : AbsoluteImage(baseUri, image),
         };
     }
+
+    private static decimal? Lowest(params decimal?[] prices) =>
+        prices.Where(p => p is > 0).Min();
 
     private static decimal? Price(JsonElement e, string single, string byGroup)
     {

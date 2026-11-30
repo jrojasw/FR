@@ -38,7 +38,9 @@ public sealed class TestDatabase : IDisposable
         return store;
     }
 
-    public async Task<IngestionStats> IngestAsync(Store store, params ScrapedProduct[] items)
+    public Task<IngestionStats> IngestAsync(Store store, params ScrapedProduct[] items) => IngestAsync(store, true, items);
+
+    public async Task<IngestionStats> IngestAsync(Store store, bool markUnseenUnavailable, params ScrapedProduct[] items)
     {
         // Contexto nuevo por ejecución, como ocurre con cada trabajo de Hangfire.
         using var db = NewContext();
@@ -46,7 +48,7 @@ public sealed class TestDatabase : IDisposable
             new ProductRepository(db), new OfferRepository(db), new UnitOfWork(db), Clock,
             Options.Create(new IngestionOptions { BatchSize = 2, MinCoverageToMarkUnavailable = 0.5 }),
             NullLogger<PriceIngestionService>.Instance);
-        return await service.IngestAsync(store.Id, ToAsync(items));
+        return await service.IngestAsync(store.Id, ToAsync(items), markUnseenUnavailable);
     }
 
     private static async IAsyncEnumerable<ScrapedProduct> ToAsync(IEnumerable<ScrapedProduct> items)

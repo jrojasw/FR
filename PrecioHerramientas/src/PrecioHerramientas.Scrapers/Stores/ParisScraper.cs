@@ -22,6 +22,11 @@ public sealed class ParisScraper(IServiceProvider services, IOptions<ScraperOpti
 
     public override StoreDescriptor Store => Descriptor;
 
+    // La búsqueda de Paris se corta en MaxPagesPerQuery y el orden varía entre ejecuciones:
+    // lo que no apareció no está necesariamente agotado. Un agotado real llega con
+    // availability OutOfStock en el JSON-LD y se guarda así.
+    public override bool UnseenMeansUnavailable => false;
+
     private static readonly StoreDescriptor Descriptor = new(Key, "Paris", "https://www.paris.cl");
 
     protected override IReadOnlyList<string> DefaultQueries { get; } =

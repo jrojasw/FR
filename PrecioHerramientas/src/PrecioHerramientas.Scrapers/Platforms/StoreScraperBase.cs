@@ -18,6 +18,9 @@ public abstract class StoreScraperBase : IStoreScraper
 
     public abstract StoreDescriptor Store { get; }
 
+    /// <inheritdoc cref="IStoreScraper.UnseenMeansUnavailable"/>
+    public virtual bool UnseenMeansUnavailable => true;
+
     protected StoreScraperOptions Options => _options.For(Store.Key);
     protected ILogger Logger { get; }
     protected Uri BaseUri => new(Options.BaseUrl is { Length: > 0 } custom ? custom : Store.BaseUrl);

@@ -77,6 +77,20 @@ app.UseStatusCodePagesWithReExecute("/NotFound", "?code={0}");
 app.UseStaticFiles();
 app.UseRouting();
 
+// El dashboard de Hangfire responde "text/html" sin charset aunque escribe UTF-8; el navegador
+// lo lee como windows-1252 y el "–" de los títulos aparece como "â€“".
+app.UseWhen(http => http.Request.Path.StartsWithSegments(hangfireSettings.DashboardPath), dashboard => dashboard.Use(async (http, next) =>
+{
+    http.Response.OnStarting(() =>
+    {
+        if (http.Response.ContentType is { } type && type.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+            && !type.Contains("charset", StringComparison.OrdinalIgnoreCase))
+            http.Response.ContentType = type + "; charset=utf-8";
+        return Task.CompletedTask;
+    });
+    await next(http);
+}));
+
 // Panel de administración (/admin/...): mismo usuario y clave que el dashboard de Hangfire.
 app.UseWhen(http => http.Request.Path.StartsWithSegments("/admin"), admin => admin.Use(async (http, next) =>
 {

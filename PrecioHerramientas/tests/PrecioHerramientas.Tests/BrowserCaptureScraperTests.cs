@@ -386,6 +386,20 @@ public class BrowserCaptureScraperTests
         Assert.Equal(38, OccGuidedSearch.TotalResults(Fixture.Read("imperial-occ-category-page1.json")));
     }
 
+    // SKU 147350 de imperial.cl: $47.457 (-70 %), normal $158.190.
+    [Theory]
+    [InlineData("""{"items":[{"id":"147350","repositoryId":"147350","displayName":"Taladro atornillador 12V GSR 120-LI","route":"/taladros/taladro-gsr-120/product/147350","listPrice":158190.0,"salePrice":null,"listPrices":{"_default_price_book":158190.0},"salePrices":{"_default_price_book":null},"childSKUs":[{"repositoryId":"147350","listPrice":158190.0,"salePrice":47457.0}]}]}""")]
+    [InlineData("""{"items":[{"id":"147350","repositoryId":"147350","displayName":"Taladro atornillador 12V GSR 120-LI","route":"/taladros/taladro-gsr-120/product/147350","listPrice":null,"salePrice":null,"childSKUs":[{"repositoryId":"147350","listPrice":null,"salePrice":null,"listPrices":{"_default_price_book":158190.0},"salePrices":{"_default_price_book":47457.0}}]}]}""")]
+    [InlineData("""{"records":[{"attributes":{"product.displayName":["Taladro atornillador 12V GSR 120-LI"],"sku.repositoryId":["147350"],"product.route":["/taladros/taladro-gsr-120/product/147350"],"sku.activePrice":["158190.000000"],"sku.listPrice":["158190.000000"],"sku.salePrice":["47457.000000"],"sku.availabilityStatus":["INSTOCK"]}}]}""")]
+    public void Imperial_guarda_el_precio_de_oferta_y_el_normal_como_precio_de_lista(string json)
+    {
+        var product = Assert.Single(CapturedJsonProductParser.Parse(json, new Uri("https://www.imperial.cl")));
+
+        Assert.Equal("147350", product.ExternalId);
+        Assert.Equal(47457m, product.Price);
+        Assert.Equal(158190m, product.ListPrice);
+    }
+
     [Fact]
     public async Task Imperial_sigue_la_redireccion_a_categoria_pagina_con_offset_y_aplica_el_stock()
     {

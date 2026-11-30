@@ -67,7 +67,7 @@ public sealed class ScrapeJob(
         logger.LogInformation("{Store}: iniciando recolección (ejecución {RunId})", scraper.Store.Key, runId);
         try
         {
-            var stats = await ingestion.IngestAsync(storeId, scraper.ScrapeAsync(ct), ct);
+            var stats = await ingestion.IngestAsync(storeId, scraper.ScrapeAsync(ct), scraper.UnseenMeansUnavailable, ct);
             await FinishAsync(runId, ScrapeRunStatus.Succeeded, stats, null, CancellationToken.None);
             logger.LogInformation(
                 "{Store}: {Found} productos, {Created} ofertas nuevas, {Changed} cambios de precio, {Unavailable} agotadas en {Elapsed}",

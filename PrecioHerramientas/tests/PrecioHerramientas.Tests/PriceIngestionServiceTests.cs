@@ -107,6 +107,42 @@ public class PriceIngestionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Tienda_con_recorrido_parcial_solo_marca_agotado_lo_que_informa_sin_stock()
+    {
+        var paris = await _test.AddStoreAsync("paris");
+        await _test.IngestAsync(paris, false,
+            Item("1", "Producto A1234", 1000, "Bosch"),
+            Item("2", "Producto B1234", 2000, "Bosch"),
+            Item("3", "Producto C1234", 3000, "Bosch"));
+
+        _test.Clock.UtcNow = _test.Clock.UtcNow.AddHours(6);
+        // "3" quedó fuera de las páginas leídas; "2" aparece sin stock.
+        var stats = await _test.IngestAsync(paris, false,
+            Item("1", "Producto A1234", 1000, "Bosch"),
+            Item("2", "Producto B1234", 2000, "Bosch") with { IsAvailable = false });
+
+        Assert.Equal(0, stats.OffersMarkedUnavailable);
+        var byId = await _test.Db.Offers.ToDictionaryAsync(o => o.ExternalId, o => o.IsAvailable);
+        Assert.True(byId["1"]);
+        Assert.False(byId["2"]);
+        Assert.True(byId["3"]);
+    }
+
+    [Fact]
+    public void Paris_no_marca_agotado_lo_que_no_aparecio_y_las_demas_tiendas_si()
+    {
+        var services = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
+        var options = Microsoft.Extensions.Options.Options.Create(new PrecioHerramientas.Scrapers.Abstractions.ScraperOptions());
+        PrecioHerramientas.Scrapers.Abstractions.IStoreScraper paris = new PrecioHerramientas.Scrapers.Stores.ParisScraper(services, options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PrecioHerramientas.Scrapers.Stores.ParisScraper>.Instance);
+        PrecioHerramientas.Scrapers.Abstractions.IStoreScraper sodimac = new PrecioHerramientas.Scrapers.Stores.SodimacScraper(services, options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PrecioHerramientas.Scrapers.Stores.SodimacScraper>.Instance);
+
+        Assert.False(paris.UnseenMeansUnavailable);
+        Assert.True(sodimac.UnseenMeansUnavailable);
+    }
+
+    [Fact]
     public async Task No_marca_agotadas_si_la_recoleccion_trajo_muy_pocos_productos()
     {
         var a = await _test.AddStoreAsync("a");

@@ -16,4 +16,12 @@ public interface IStoreScraper
     /// guardarlos por lotes sin esperar a que termine todo el catálogo.
     /// </summary>
     IAsyncEnumerable<ScrapedProduct> ScrapeAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Si es <c>true</c> (lo normal), una oferta que no apareció en la ejecución se marca agotada.
+    /// Una tienda cuyo recorrido no cubre todo lo publicado (p. ej. Paris, cortado por
+    /// MaxPagesPerQuery) devuelve <c>false</c>: sus ofertas se marcan agotadas solo cuando la
+    /// tienda las informa sin stock.
+    /// </summary>
+    bool UnseenMeansUnavailable => true;
 }
