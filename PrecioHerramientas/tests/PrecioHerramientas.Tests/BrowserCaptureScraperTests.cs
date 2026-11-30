@@ -316,6 +316,9 @@ public class BrowserCaptureScraperTests
     private const string ImperialSearch = "/ccstore/v1/assembler/pages/Default/services/guidedsearch?Ntt=taladro&searchType=simple&Nrpp=36";
     private const string ImperialCategory = "/ccstore/v1/assembler/pages/Default/services/guidedsearch/_/N-1033696118?Nrpp=36&No=";
 
+    // El agotado del fixture llega sin precio de lista: se consulta su oferta en /ccstore/v1/products.
+    private const string ImperialSoldOutPrices = "/ccstore/v1/products?productIds=IMP-1002-01";
+
     private static HttpResponseMessage ImperialApi(HttpRequestMessage req) => req.RequestUri!.PathAndQuery switch
     {
         ImperialSearch => FakeHttpHandler.Ok(Fixture.Read("imperial-guidedsearch-redirect.json")),
@@ -367,7 +370,7 @@ public class BrowserCaptureScraperTests
 
         Assert.Equal(["IMP-1001-01", "IMP-1002-01", "IMP-1003-01"], products.Select(p => p.ExternalId));
         // totalNumRecs = 40: con 36 por página bastan 2 páginas.
-        Assert.Equal([ImperialSearch, ImperialCategory + "0", ImperialCategory + "36"], requested);
+        Assert.Equal([ImperialSearch, ImperialCategory + "0", ImperialSoldOutPrices, ImperialCategory + "36"], requested);
     }
 
     // Imperial real (nov. 2026): "taladro" redirige a una URL de categoría, no a un estado N-....
@@ -398,6 +401,59 @@ public class BrowserCaptureScraperTests
         Assert.Equal("147350", product.ExternalId);
         Assert.Equal(47457m, product.Price);
         Assert.Equal(158190m, product.ListPrice);
+    }
+
+    [Fact]
+    public async Task Imperial_toma_el_precio_de_oferta_de_los_agotados_desde_products_con_una_sola_solicitud()
+    {
+        // Búsqueda guiada con el 147350 agotado y sin oferta (solo $158.190), más uno con stock.
+        const string search = """
+            {"records":[{"records":[
+              {"attributes":{"product.displayName":["Taladro/atornillador 12V GSR 120-Li + 2 baterías + 23 accesorios"],"sku.repositoryId":["147350"],"product.route":["/taladros/taladro-atornillador-12v-gsr-120-li-2-baterias-23-accesorios/product/147350"],"sku.activePrice":["158190.000000"],"sku.listPrice":["158190.000000"],"sku.availabilityStatus":["OUTOFSTOCK"],"product.brand":["Bosch"]}},
+              {"attributes":{"product.displayName":["Taladro atornillador con percutor 10 mm 320W"],"sku.repositoryId":["145757"],"product.route":["/taladros/taladro-atornillador-con-percutor/product/145757"],"sku.activePrice":["64995.000000"],"sku.listPrice":["129990.000000"],"sku.salePrice":["64995.000000"],"sku.availabilityStatus":["INSTOCK"]}}
+            ]}],"totalNumRecs":2}
+            """;
+        // Lo que responde imperial.cl en /ccstore/v1/products para el 147350.
+        const string prices = """
+            {"items":[{"id":"147350","repositoryId":"147350","displayName":"Taladro/atornillador 12V GSR 120-Li + 2 baterías + 23 accesorios","route":"/taladros/taladro-atornillador-12v-gsr-120-li-2-baterias-23-accesorios/product/147350","listPrice":null,"salePrice":null,"childSKUs":[{"repositoryId":"147350","listPrice":158190.0,"salePrice":47457.0}]}]}
+            """;
+        var requested = new List<string>();
+        var services = With(new FakeBrowserSession(_ => null), req =>
+        {
+            var path = req.RequestUri!.PathAndQuery;
+            requested.Add(path);
+            return path switch
+            {
+                ImperialSearch => FakeHttpHandler.Ok(search),
+                "/ccstore/v1/products?productIds=147350" => FakeHttpHandler.Ok(prices),
+                _ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound),
+            };
+        });
+
+        var products = await CollectAsync(new ImperialScraper(services, OptionsFor(ImperialScraper.Key, "taladro"), NullLogger<ImperialScraper>.Instance).ScrapeAsync());
+
+        var soldOut = products.Single(p => p.ExternalId == "147350");
+        Assert.Equal(47457m, soldOut.Price);
+        Assert.Equal(158190m, soldOut.ListPrice);
+        Assert.False(soldOut.IsAvailable);
+        Assert.Equal(64995m, products.Single(p => p.ExternalId == "145757").Price);
+        // Solo el agotado sin oferta se consulta, y en una sola solicitud.
+        Assert.Equal([ImperialSearch, "/ccstore/v1/products?productIds=147350"], requested);
+    }
+
+    [Fact]
+    public async Task Imperial_deja_el_agotado_como_viene_si_falla_la_consulta_de_precios()
+    {
+        const string search = """
+            {"records":[{"attributes":{"product.displayName":["Taladro GSR 120-Li"],"sku.repositoryId":["147350"],"product.route":["/taladros/x/product/147350"],"sku.activePrice":["158190.000000"],"sku.availabilityStatus":["OUTOFSTOCK"]}}],"totalNumRecs":1}
+            """;
+        var services = With(new FakeBrowserSession(_ => null), req => req.RequestUri!.PathAndQuery == ImperialSearch
+            ? FakeHttpHandler.Ok(search)
+            : new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError));
+
+        var product = Assert.Single(await CollectAsync(new ImperialScraper(services, OptionsFor(ImperialScraper.Key, "taladro"), NullLogger<ImperialScraper>.Instance).ScrapeAsync()));
+
+        Assert.Equal(158190m, product.Price);
     }
 
     [Fact]
@@ -453,7 +509,7 @@ public class BrowserCaptureScraperTests
 
         Assert.Equal(3, products.Count);
         Assert.Equal("https://www.imperial.cl/", Assert.Single(session.Loaded));   // solo la portada, por las cookies
-        Assert.Equal(3, session.Fetched.Count);
+        Assert.Equal(4, session.Fetched.Count);   // búsqueda, 2 páginas y los precios del agotado
     }
 
     [Fact]
@@ -469,7 +525,7 @@ public class BrowserCaptureScraperTests
         var products = await CollectAsync(new ImperialScraper(services, options, NullLogger<ImperialScraper>.Instance).ScrapeAsync());
 
         Assert.Equal(2, products.Count);
-        Assert.Equal([ImperialCategory + "0"], requested);
+        Assert.Equal([ImperialCategory + "0", ImperialSoldOutPrices], requested);
     }
 
     [Fact]

@@ -124,7 +124,7 @@ public sealed class ImperialScraper(IServiceProvider services, IOptions<ScraperO
                 if (state is null)
                 {
                     // Sin redirección: la búsqueda misma trae los resultados.
-                    var found = CapturedJsonProductParser.Parse(json, BaseUri);
+                    var found = await WithSalePricesAsync(CapturedJsonProductParser.Parse(json, BaseUri), ct);
                     return new(found, OccGuidedSearch.TotalRecords(json),
                         offset => searchUrl + $"&No={offset}", found.Count == 0 ? "la búsqueda no trae productos ni redirección" : "");
                 }
@@ -133,7 +133,7 @@ public sealed class ImperialScraper(IServiceProvider services, IOptions<ScraperO
 
             json = await FetchAsync(NavigationApiUrl(state, 0), json: true, ct);
             if (json is null) return new([], null, null, $"404 en {NavigationApiUrl(state, 0)}");
-            var products = CapturedJsonProductParser.Parse(json, BaseUri);
+            var products = await WithSalePricesAsync(CapturedJsonProductParser.Parse(json, BaseUri), ct);
             return new(products, OccGuidedSearch.TotalRecords(json), offset => NavigationApiUrl(state, offset),
                 products.Count == 0 ? $"{state} sin productos" : "");
         }
@@ -164,13 +164,48 @@ public sealed class ImperialScraper(IServiceProvider services, IOptions<ScraperO
         }
     }
 
-    private async Task<IReadOnlyList<ScrapedProduct>> PageAsync(string url, CancellationToken ct)
+    /// <summary>
+    /// La búsqueda guiada puede no traer el precio de oferta de los agotados (imperial.cl muestra
+    /// el 147350 a $47.457, -70 %, "Sin Stock"). Para los agotados que llegan sin precio de lista,
+    /// se piden todos juntos a /ccstore/v1/products?productIds=… (una sola solicitud por página) y
+    /// se usa la oferta del SKU si es menor. Si esa consulta falla, quedan como vienen.
+    /// </summary>
+    private async Task<IReadOnlyList<ScrapedProduct>> WithSalePricesAsync(IReadOnlyList<ScrapedProduct> products, CancellationToken ct)
+    {
+        var doubtful = products.Where(p => !p.IsAvailable && p.ListPrice is null).Select(p => p.ExternalId).Distinct().ToList();
+        if (doubtful.Count == 0) return products;
+        var url = new Uri(BaseUri, "/ccstore/v1/products?productIds=" + Uri.EscapeDataString(string.Join(',', doubtful))).AbsoluteUri;
+        try
+        {
+            if (await FetchAsync(url, json: true, ct) is not { } json) return products;
+            var priced = CapturedJsonProductParser.Parse(json, BaseUri).ToDictionary(p => p.ExternalId, StringComparer.Ordinal);
+            var fixedCount = 0;
+            var result = products.Select(p =>
+            {
+                if (p.IsAvailable || p.ListPrice is not null || !priced.TryGetValue(p.ExternalId, out var full) || full.Price >= p.Price) return p;
+                fixedCount++;
+                return p with { Price = full.Price, ListPrice = full.ListPrice ?? p.Price };
+            }).ToList();
+            if (fixedCount > 0)
+                Logger.LogInformation("{Store}: {Count} agotados con precio de oferta tomado de /ccstore/v1/products", Store.Key, fixedCount);
+            return result;
+        }
+        catch (HttpRequestException ex)
+        {
+            Logger.LogWarning("{Store}: no se pudieron leer los precios de los agotados ({Message})", Store.Key, ex.Message);
+            return products;
+        }
+    }
+
+        private async Task<IReadOnlyList<ScrapedProduct>> PageAsync(string url, CancellationToken ct)
     {
         try
         {
             if (await FetchAsync(url, json: true, ct) is not { } json) return [];
             var products = CapturedJsonProductParser.Parse(json, BaseUri);
-            return url.Contains("/ccstore/v1/products?", StringComparison.Ordinal) ? await WithStockAsync(products, ct) : products;
+            return url.Contains("/ccstore/v1/products?", StringComparison.Ordinal)
+                ? await WithStockAsync(products, ct)
+                : await WithSalePricesAsync(products, ct);
         }
         catch (HttpRequestException ex)
         {

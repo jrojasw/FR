@@ -84,12 +84,12 @@ public abstract class HtmlListingScraperBase : StoreScraperBase
                 yield break;
             }
 
-            using var document = await HtmlDocuments.OpenAsync(html, url, ct);
+            var document = await HtmlDocuments.OpenAsync(html, url, ct);
             var products = ParsePage(document, query);
-            if (products.Count == 0)
+            if (products.Count == 0 && page == 1)
             {
-                if (page == 1)
-                    Logger.LogWarning("{Store}: no se encontraron productos en {Url}; revise los selectores", Store.Key, url);
+                document.Dispose();
+                Logger.LogWarning("{Store}: no se encontraron productos en {Url}; revise los selectores", Store.Key, url);
                 yield break;
             }
 
@@ -97,7 +97,33 @@ public abstract class HtmlListingScraperBase : StoreScraperBase
             // repiten la última página, y otras (Sodimac) que repiten productos patrocinados al
             // comienzo de todas: comparar solo el primer producto cortaba la paginación en la página 1.
             var fresh = products.Where(p => seen.Add($"{p.ExternalId}|{p.BranchCode}")).ToList();
-            if (fresh.Count == 0) yield break;
+
+            // Una página siguiente sin nada nuevo puede ser el final, o una página mal servida
+            // (anti-bot, o la tienda perdió el número de página). La tienda decide si se reintenta.
+            if (fresh.Count == 0 && page > 1 && RetryPage(query, page, url, document, _switchedToBrowser || FetchMode == PageFetchMode.Browser) is { } retry)
+            {
+                Logger.LogInformation("{Store}: página {Page} de \"{Query}\" sin productos nuevos en {Url}; se reintenta en {Retry}{Mode}",
+                    Store.Key, page, query, url, retry.Url, retry.UseBrowser ? " con navegador" : "");
+                await PoliteDelayAsync(ct);
+                var retried = retry.UseBrowser
+                    ? await BrowserFetcher.GetHtmlAsync(retry.Url, Selectors.WaitFor ?? Selectors.Card, ct)
+                    : await FetchAsync(retry.Url, ct);
+                if (retried is not null)
+                {
+                    document.Dispose();
+                    document = await HtmlDocuments.OpenAsync(retried, retry.Url, ct);
+                    fresh = ParsePage(document, query).Where(p => seen.Add($"{p.ExternalId}|{p.BranchCode}")).ToList();
+                    if (fresh.Count > 0 && retry.UseBrowser) _switchedToBrowser = true;
+                }
+            }
+            if (fresh.Count == 0)
+            {
+                if (page > 1 && EarlyStopReason(document, page, seen.Count) is { } reason)
+                    Logger.LogWarning("{Store}: \"{Query}\" se detiene en la página {Page} ({Url}): {Reason}", Store.Key, query, page, url, reason);
+                document.Dispose();
+                yield break;
+            }
+            document.Dispose();
 
             foreach (var product in fresh) yield return product;
             await PoliteDelayAsync(ct);
@@ -132,6 +158,21 @@ public abstract class HtmlListingScraperBase : StoreScraperBase
 
     private IPageFetcher HttpFetcher => _services.GetRequiredKeyedService<IPageFetcher>(PageFetcherKeys.Http);
     private IPageFetcher BrowserFetcher => _services.GetRequiredKeyedService<IPageFetcher>(PageFetcherKeys.Browser);
+
+    /// <summary>Reintento de una página siguiente que no trajo nada nuevo.</summary>
+    protected sealed record PageRetry(string Url, bool UseBrowser);
+
+    /// <summary>
+    /// Si una página siguiente no trajo nada nuevo, la tienda puede pedir otro intento (otra URL
+    /// o con navegador). Por defecto no se reintenta: se toma como el final del listado.
+    /// </summary>
+    protected virtual PageRetry? RetryPage(string query, int page, string url, IDocument document, bool usedBrowser) => null;
+
+    /// <summary>
+    /// Motivo para advertir que la paginación terminó antes de lo que informa la tienda
+    /// (p. ej. "trajo 53 de 679"); <c>null</c> si es el final normal.
+    /// </summary>
+    protected virtual string? EarlyStopReason(IDocument document, int page, int seenCount) => null;
 
     /// <summary>Lee la grilla con selectores y, si no encuentra nada, intenta con JSON-LD.</summary>
     protected virtual IReadOnlyList<ScrapedProduct> ParsePage(IDocument document, string query)

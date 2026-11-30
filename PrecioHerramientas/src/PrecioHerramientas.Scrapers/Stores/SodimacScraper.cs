@@ -58,8 +58,49 @@ public sealed class SodimacScraper(IServiceProvider services, IOptions<ScraperOp
     /// </summary>
     protected override string BuildPageUrl(string query, int page) =>
         page > 1 && _listingUrls.TryGetValue(query, out var listing)
-            ? listing + (listing.Contains('?') ? "&" : "?") + $"page={page}"
+            ? WithPage(listing, page)
             : new Uri(BaseUri, $"/sodimac-cl/buscar?Ntt={Uri.EscapeDataString(query)}&page={page}").AbsoluteUri;
+
+    private readonly Dictionary<string, IReadOnlyList<string>> _alternativeListings = new(StringComparer.Ordinal);
+
+    private static string WithPage(string listing, int page) => listing + (listing.Contains('?') ? "&" : "?") + $"page={page}";
+
+    private static int? PageOf(string url) =>
+        System.Text.RegularExpressions.Regex.Match(url, @"[?&]page=(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
+
+    /// <summary>
+    /// Página siguiente sin productos nuevos: si llegó sin __NEXT_DATA__ (verificación anti-bot)
+    /// se pide de nuevo con navegador; si Sodimac devolvió otra página (perdió "page"), se prueba
+    /// la siguiente URL de categoría conocida (currentUrl, query.slug...).
+    /// </summary>
+    protected override PageRetry? RetryPage(string query, int page, string url, IDocument document, bool usedBrowser)
+    {
+        var json = document.QuerySelector("script#__NEXT_DATA__")?.TextContent;
+        if (string.IsNullOrWhiteSpace(json))
+            return usedBrowser ? null : new PageRetry(url, UseBrowser: true);
+
+        if (NextDataProductParser.Pagination(json) is { } pagination && pagination.CurrentPage == page)
+            return null;   // es la página pedida: de verdad no hay nada nuevo
+
+        var candidates = (_alternativeListings.TryGetValue(query, out var known) ? known : [])
+            .Concat(NextDataProductParser.ListingUrls(json, BaseUri))
+            .Select(listing => WithPage(listing, page))
+            .Distinct(StringComparer.Ordinal)
+            .Where(candidate => !string.Equals(candidate, url, StringComparison.Ordinal));
+        return candidates.FirstOrDefault() is { } next ? new PageRetry(next, usedBrowser) : null;
+    }
+
+    protected override string? EarlyStopReason(IDocument document, int page, int seenCount)
+    {
+        var json = document.QuerySelector("script#__NEXT_DATA__")?.TextContent;
+        if (string.IsNullOrWhiteSpace(json)) return "la página no trae __NEXT_DATA__ (¿verificación anti-bot?)";
+        if (NextDataProductParser.Pagination(json) is not { } pagination) return null;
+        // Solo si la página pedida debería existir según el total que informa Sodimac.
+        if (pagination.PerPage <= 0 || (page - 1) * pagination.PerPage >= pagination.Count) return null;
+        return pagination.CurrentPage != page
+            ? $"Sodimac devolvió la página {pagination.CurrentPage} al pedir la {page}; informa {pagination.Count} productos y se leyeron {seenCount}"
+            : $"sin productos nuevos; Sodimac informa {pagination.Count} productos y se leyeron {seenCount}";
+    }
 
     // Sin __NEXT_DATA__ suele ser una página de verificación anti-bot.
     protected override bool NeedsBrowser(string html) => !html.Contains("__NEXT_DATA__", StringComparison.Ordinal);
@@ -69,7 +110,12 @@ public sealed class SodimacScraper(IServiceProvider services, IOptions<ScraperOp
         var json = document.QuerySelector("script#__NEXT_DATA__")?.TextContent;
         if (!string.IsNullOrWhiteSpace(json))
         {
-            if (NextDataProductParser.ListingUrl(json) is { } listing) _listingUrls.TryAdd(query, listing);
+            // La categoría de la página 1 de cada búsqueda guía las páginas siguientes.
+            if (!document.Url.Contains("page=", StringComparison.Ordinal) || PageOf(document.Url) == 1)
+            {
+                var listings = NextDataProductParser.ListingUrls(json, BaseUri);
+                if (listings.Count > 0) { _listingUrls[query] = listings[0]; _alternativeListings[query] = listings; }
+            }
             try
             {
                 var products = ParseNextData(json);

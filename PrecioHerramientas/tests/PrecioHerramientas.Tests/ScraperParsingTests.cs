@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AngleSharp;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -236,6 +237,105 @@ public class ScraperParsingTests
 
         Assert.Equal(["110001X", "220002", "330003", "440004"], products.Select(p => p.ExternalId));
         Assert.Equal(3, requested.Count);   // página 3 vacía: ahí se detiene
+    }
+
+    // __NEXT_DATA__ mínimo de una categoría de Sodimac, con su paginación.
+    private static string SodimacPage(int currentPage, string ids, string? canonical = "https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros", int count = 679)
+    {
+        var results = string.Join(",", ids.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(id =>
+            "{\"skuId\":\"" + id + "\",\"displayName\":\"Taladro " + id + "\",\"brand\":\"Bosch\",\"url\":\"/sodimac-cl/articulo/" + id
+            + "/taladro\",\"prices\":[{\"type\":\"internetPrice\",\"price\":[\"49.990\"]}]}"));
+        var canonicalJson = canonical is null ? "" : "\"canonicalUrl\":\"" + canonical + "\",";
+        var current = "/sodimac-cl/lista/cat14080023/Taladros?" + (currentPage > 1 ? "page=" + currentPage + "&" : "") + "subdomain=sodimac";
+        return "<html><script id=\"__NEXT_DATA__\">{\"page\":\"/category/[[...slug]]\",\"props\":{\"pageProps\":{" + canonicalJson
+            + "\"currentUrl\":\"" + current + "\","
+            + "\"query\":{\"store\":\"so_com\",\"subdomain\":\"sodimac\",\"site\":\"sodimac-cl\",\"slug\":[\"cat14080023\",\"Taladros\"]},"
+            + "\"pagination\":{\"count\":" + count + ",\"perPage\":48,\"totalPerPage\":48,\"currentPage\":" + currentPage + "},"
+            + "\"results\":[" + results + "]}}}</script></html>";
+    }
+
+    [Fact]
+    public void Sodimac_arma_la_url_de_la_categoria_aunque_no_venga_canonicalUrl()
+    {
+        var json = Regex.Match(SodimacPage(1, "1", canonical: null), "<script id=\"__NEXT_DATA__\">(.*)</script>", RegexOptions.Singleline).Groups[1].Value;
+
+        var urls = NextDataProductParser.ListingUrls(json, new Uri("https://www.sodimac.cl"));
+
+        // currentUrl sin "subdomain"; la de query.slug queda como alternativa (es la misma aquí).
+        Assert.Equal(["https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros"], urls);
+        Assert.Equal((1, 679, 48), NextDataProductParser.Pagination(json));
+    }
+
+    [Fact]
+    public async Task Sodimac_pagina_la_categoria_aunque_no_venga_canonicalUrl()
+    {
+        var requested = new List<string>();
+        var http = new FakePageFetcher(url =>
+        {
+            requested.Add(url);
+            return url switch
+            {
+                _ when url.Contains("buscar") => SodimacPage(1, "1,2,3", canonical: null),
+                _ when url.EndsWith("Taladros?page=2") => SodimacPage(2, "4,5,6", canonical: null),
+                _ => SodimacPage(3, "", canonical: null, count: 6),
+            };
+        });
+
+        var products = await CollectAsync(Sodimac(Fetchers(http)).ScrapeAsync());
+
+        Assert.Equal(["1", "2", "3", "4", "5", "6"], products.Select(p => p.ExternalId));
+        Assert.Equal("https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros?page=2", requested[1]);
+    }
+
+    [Fact]
+    public async Task Sodimac_reintenta_con_otra_url_si_devuelve_la_pagina_1_al_pedir_la_2()
+    {
+        // La URL canónica pierde "page" (vuelve la página 1); la de query.slug sí pagina.
+        var requested = new List<string>();
+        var http = new FakePageFetcher(url =>
+        {
+            requested.Add(url);
+            if (url.Contains("buscar")) return SodimacPage(1, "1,2,3", canonical: "https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros?promo=cyber");
+            if (url.Contains("promo=cyber")) return SodimacPage(1, "1,2,3", canonical: "https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros?promo=cyber");
+            if (url.EndsWith("Taladros?page=2")) return SodimacPage(2, "4,5,6");
+            return SodimacPage(3, "", count: 6);
+        });
+
+        var products = await CollectAsync(Sodimac(Fetchers(http)).ScrapeAsync());
+
+        Assert.Equal(["1", "2", "3", "4", "5", "6"], products.Select(p => p.ExternalId));
+        Assert.Equal([
+            "https://www.sodimac.cl/sodimac-cl/buscar?Ntt=taladro&page=1",
+            "https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros?promo=cyber&page=2",
+            "https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros?page=2",
+        ], requested.Take(3));
+    }
+
+    [Fact]
+    public async Task Sodimac_reintenta_con_navegador_una_pagina_siguiente_sin_datos()
+    {
+        var http = new FakePageFetcher(url => url.Contains("buscar") ? SodimacPage(1, "1,2,3")
+            : url.EndsWith("page=2") ? "<html><body>Verificando…</body></html>"   // anti-bot solo en la página 2
+            : SodimacPage(3, "", count: 6));
+        var browserUrls = new List<string>();
+        var browser = new FakePageFetcher(url => { browserUrls.Add(url); return url.EndsWith("page=2") ? SodimacPage(2, "4,5,6") : SodimacPage(3, "", count: 6); });
+
+        var products = await CollectAsync(Sodimac(Fetchers(http, browser)).ScrapeAsync());
+
+        Assert.Equal(["1", "2", "3", "4", "5", "6"], products.Select(p => p.ExternalId));
+        Assert.Contains("https://www.sodimac.cl/sodimac-cl/lista/cat14080023/Taladros?page=2", browserUrls);
+    }
+
+    [Fact]
+    public async Task Sodimac_no_reintenta_si_la_pagina_pedida_de_verdad_no_trae_nada_nuevo()
+    {
+        var requested = new List<string>();
+        var http = new FakePageFetcher(url => { requested.Add(url); return url.Contains("buscar") ? SodimacPage(1, "1,2,3", count: 3) : SodimacPage(2, "1,2,3", count: 3); });
+
+        var products = await CollectAsync(Sodimac(Fetchers(http)).ScrapeAsync());
+
+        Assert.Equal(3, products.Count);
+        Assert.Equal(2, requested.Count);
     }
 
     [Fact]

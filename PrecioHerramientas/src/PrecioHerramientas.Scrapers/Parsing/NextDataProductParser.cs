@@ -61,22 +61,76 @@ public static partial class NextDataProductParser
     /// redirige a una categoría y en esa redirección se pierde el número de página: las
     /// páginas siguientes se piden sobre esta URL.
     /// </summary>
-    public static string? ListingUrl(string json)
+    public static string? ListingUrl(string json) =>
+        ListingUrls(json, new Uri("https://www.sodimac.cl")).FirstOrDefault();
+
+    /// <summary>
+    /// URLs posibles del listado (sin "page"), de la más a la menos confiable:
+    /// <c>canonicalUrl</c>, <c>currentUrl</c> (relativa, con "subdomain" de más) y la categoría
+    /// armada con <c>query.slug</c> (<c>/{site}/lista/cat14080023/Taladros</c>).
+    /// </summary>
+    public static IReadOnlyList<string> ListingUrls(string json, Uri baseUri)
+    {
+        var result = new List<string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("props", out var props) || !props.TryGetProperty("pageProps", out var pageProps)
+                || pageProps.ValueKind != JsonValueKind.Object)
+                return result;
+
+            void Add(string? url)
+            {
+                if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(baseUri, url, out var uri) || uri.Host != baseUri.Host) return;
+                var clean = WithoutParameters(uri, "page", "subdomain");
+                if (!clean.Contains("/buscar", StringComparison.OrdinalIgnoreCase) && !result.Contains(clean)) result.Add(clean);
+            }
+
+            Add(Str(pageProps, "canonicalUrl"));
+            Add(Str(pageProps, "currentUrl"));
+            if (pageProps.TryGetProperty("query", out var query) && query.ValueKind == JsonValueKind.Object
+                && query.TryGetProperty("slug", out var slug) && slug.ValueKind == JsonValueKind.Array)
+            {
+                var parts = slug.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => Uri.EscapeDataString(x.GetString()!)).ToList();
+                var site = Str(query, "site") ?? Str(pageProps, "site") ?? "sodimac-cl";
+                if (parts.Count > 0 && parts[0].StartsWith("cat", StringComparison.OrdinalIgnoreCase))
+                    Add($"/{site}/lista/{string.Join('/', parts)}");
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return result;
+    }
+
+    /// <summary>Paginación que informa la página: <c>pageProps.pagination</c> (currentPage, count, perPage).</summary>
+    public static (int CurrentPage, int Count, int PerPage)? Pagination(string json)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.TryGetProperty("props", out var props)
-                && props.TryGetProperty("pageProps", out var pageProps)
-                && Str(pageProps, "canonicalUrl") is { } url
-                && Uri.TryCreate(url, UriKind.Absolute, out _)
-                ? url
-                : null;
+            if (doc.RootElement.TryGetProperty("props", out var props) && props.TryGetProperty("pageProps", out var pageProps)
+                && pageProps.ValueKind == JsonValueKind.Object
+                && pageProps.TryGetProperty("pagination", out var p) && p.ValueKind == JsonValueKind.Object
+                && p.TryGetProperty("currentPage", out var current) && current.TryGetInt32(out var currentPage))
+            {
+                var count = p.TryGetProperty("count", out var c) && c.TryGetInt32(out var n) ? n : 0;
+                var perPage = p.TryGetProperty("perPage", out var pp) && pp.TryGetInt32(out var m) ? m : 0;
+                return (currentPage, count, perPage);
+            }
         }
         catch (JsonException)
         {
-            return null;
         }
+        return null;
+    }
+
+    private static string WithoutParameters(Uri uri, params string[] names)
+    {
+        var kept = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(part => !names.Contains(Uri.UnescapeDataString(part.Split('=')[0]), StringComparer.OrdinalIgnoreCase));
+        var query = string.Join('&', kept);
+        return uri.GetLeftPart(UriPartial.Path) + (query.Length > 0 ? "?" + query : "");
     }
 
     /// <summary>
