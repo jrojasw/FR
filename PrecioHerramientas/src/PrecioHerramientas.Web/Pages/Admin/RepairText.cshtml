@@ -2,6 +2,7 @@
 @model PrecioHerramientas.Web.Pages.Admin.RepairTextModel
 @{
     ViewData["Title"] = "Reparar tildes";
+    ViewData["NoIndex"] = true;
     var report = Model.Report;
     var shown = Model.Applied ?? report;
 }

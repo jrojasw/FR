@@ -6,6 +6,8 @@ using Microsoft.Extensions.Options;
 using PrecioHerramientas.Core;
 using PrecioHerramientas.Core.Affiliates;
 using PrecioHerramientas.Core.Queries;
+using PrecioHerramientas.Core.Seo;
+using PrecioHerramientas.Infrastructure.Seo;
 using PrecioHerramientas.Core.Services;
 using PrecioHerramientas.Infrastructure;
 using PrecioHerramientas.Infrastructure.Persistence;
@@ -26,6 +28,7 @@ builder.Services.Configure<Microsoft.Extensions.WebEncoders.WebEncoderOptions>(o
 builder.Services.AddCore();
 builder.Services.Configure<IngestionOptions>(configuration.GetSection(IngestionOptions.SectionName));
 builder.Services.Configure<AffiliateOptions>(configuration.GetSection(AffiliateOptions.SectionName));
+builder.Services.Configure<SiteOptions>(configuration.GetSection(SiteOptions.SectionName));
 builder.Services.AddInfrastructure(configuration);
 builder.Services.AddScrapers(configuration);
 // Las claves de Data Protection (antiforgery del dashboard de Hangfire) se guardan en
@@ -111,6 +114,22 @@ app.MapHangfireDashboard(hangfireSettings.DashboardPath, new DashboardOptions
     Authorization = [new HangfireBasicAuthFilter(hangfireSettings.DashboardUser, hangfireSettings.DashboardPassword)],
     AppPath = "/",
 });
+
+// SEO: robots.txt y sitemap con el dominio público (Site:BaseUrl, por defecto https://preciomaestro.cl).
+app.MapGet("/robots.txt", (IOptions<SiteOptions> site) =>
+    Results.Text(RobotsTxt.Build(site.Value.BaseUrl), "text/plain; charset=utf-8"));
+app.MapGet("/sitemap.xml", async (HttpContext http, SitemapProvider sitemap, CancellationToken ct) =>
+    SitemapResult(http, (await sitemap.GetAsync(ct)).Root));
+app.MapGet("/sitemap-{part:int}.xml", async (int part, HttpContext http, SitemapProvider sitemap, CancellationToken ct) =>
+    (await sitemap.GetAsync(ct)).Parts is var parts && part >= 1 && part <= parts.Count
+        ? SitemapResult(http, parts[part - 1])
+        : Results.NotFound());
+
+static IResult SitemapResult(HttpContext http, string xml)
+{
+    http.Response.Headers.CacheControl = $"public, max-age={(int)SitemapProvider.CacheDuration.TotalSeconds}";
+    return Results.Text(xml, "application/xml; charset=utf-8");
+}
 
 // Salida hacia las tiendas: registra el clic y redirige (302) al link de afiliado de la tienda.
 // Solo se redirige a URLs guardadas por los scrapers, nunca a una dirección recibida en la petición.

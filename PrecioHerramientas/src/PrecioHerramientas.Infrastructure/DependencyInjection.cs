@@ -27,6 +27,8 @@ public static class DependencyInjection
         services.AddScoped<IClickRepository, ClickRepository>();
         services.AddScoped<IClickReports, ClickReports>();
         services.AddScoped<ITextRepairService, Maintenance.TextRepairService>();
+        services.AddMemoryCache();
+        services.AddScoped<Seo.SitemapProvider>();
         return services;
     }
 

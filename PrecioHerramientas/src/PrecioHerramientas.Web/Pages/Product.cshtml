@@ -5,6 +5,7 @@
     var p = Model.Product;
     var best = Model.BestOffer;
     ViewData["Title"] = p.Name;
+    ViewData["Canonical"] = SiteUrls.Product(p.Slug);
     ViewData["Description"] = best is null
         ? $"{p.Name}: compara precios en tiendas de Chile."
         : $"{p.Name} desde {Format.Price(best.Offer.Price)} en {best.StoreLabel}. Compara precios e historial.";

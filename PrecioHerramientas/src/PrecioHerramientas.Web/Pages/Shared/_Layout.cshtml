@@ -1,10 +1,25 @@
+@inject Microsoft.Extensions.Options.IOptions<SiteOptions> Site
+@{
+    // Páginas internas (administración, errores) fuera del índice; el resto con su URL canónica
+    // en el dominio público. Una página puede fijar la suya en ViewData["Canonical"] (ruta relativa).
+    var noIndex = ViewData["NoIndex"] is true;
+    var canonical = noIndex ? null : Site.Value.Absolute(ViewData["Canonical"] as string ?? Context.Request.Path.Value ?? "/");
+}
 <!DOCTYPE html>
 <html lang="es-CL">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>@(ViewData["Title"] is string t ? $"{t} · " : "")PrecioHerramientas</title>
+    <title>@(ViewData["Title"] is string t ? $"{t} · " : "")@SiteOptions.Name</title>
     <meta name="description" content="@(ViewData["Description"] ?? "Compara precios de herramientas en tiendas de Chile y revisa su historial.")" />
+    @if (canonical is not null)
+    {
+        <link rel="canonical" href="@canonical" />
+    }
+    else
+    {
+        <meta name="robots" content="noindex" />
+    }
     <link rel="stylesheet" href="~/lib/bootstrap/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     @await RenderSectionAsync("Head", required: false)
@@ -13,7 +28,7 @@
     <header>
         <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
             <div class="container">
-                <a class="navbar-brand fw-bold" asp-page="/Index">🔧 PrecioHerramientas</a>
+                <a class="navbar-brand fw-bold" asp-page="/Index">🔧 @SiteOptions.Name</a>
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav" aria-expanded="false" aria-label="Menú">
                     <span class="navbar-toggler-icon"></span>
                 </button>
@@ -39,7 +54,7 @@
     <footer class="border-top py-3 bg-light">
         <div class="container small text-muted d-flex flex-wrap justify-content-between gap-2">
             <span>Precios referenciales recolectados automáticamente desde las tiendas. Verifica el precio final en la tienda antes de comprar.</span>
-            <span>&copy; @DateTime.UtcNow.Year PrecioHerramientas</span>
+            <span>&copy; @DateTime.UtcNow.Year @SiteOptions.Name</span>
         </div>
     </footer>
 

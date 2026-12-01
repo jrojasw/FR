@@ -3,6 +3,9 @@
 @using PrecioHerramientas.Web.Pages.Shared
 @{
     ViewData["Title"] = string.IsNullOrWhiteSpace(Model.Text) ? "Productos" : $"Resultados para \"{Model.Text}\"";
+    // Canónica: búsqueda, categoría, marca, tienda y página; sin precio ni orden, que son variantes.
+    ViewData["Canonical"] = SiteUrls.Search(("q", Model.Text), ("categoria", Model.Category), ("marca", Model.Brand), ("tienda", Model.Store),
+        ("pagina", Model.PageNumber > 1 ? Model.PageNumber.ToString() : null));
 }
 
 <div class="row g-4">
