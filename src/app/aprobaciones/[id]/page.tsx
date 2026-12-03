@@ -63,7 +63,13 @@ export default async function AprobacionDetailPage({
                   </Link>
                 </div>
               )}
-              {canReview && report.status === "SUBMITTED" && <ReviewForm reportId={report.id} />}
+              {canReview && report.status === "SUBMITTED" && (
+                <ReviewForm
+                  reportId={report.id}
+                  esReembolsoEntreEmpresas={report.esReembolsoEntreEmpresas}
+                  empresaBeneficiaria={report.empresaBeneficiaria}
+                />
+              )}
               {canManagePayment && (
                 <PaymentCertificateForm
                   reportId={report.id}

@@ -46,6 +46,7 @@ export default async function RendicionDetailPage({
                 fecha: toDateInputValue(report.fecha),
               }}
               initialAttachments={report.attachments}
+              isAdmin={session.role === "ADMIN"}
             />
             <form action={deleteDraftReportAction.bind(null, report.id)} className="mt-6">
               <button type="submit" className="text-sm text-red-600 hover:text-red-800">

@@ -103,6 +103,13 @@ model ExpenseReport {
   beneficiarioRut             String?
   beneficiarioEmail           String?
 
+  // Reembolso ENTRE EMPRESAS: en vez de una persona, quien debe recibir el
+  // reembolso es la otra empresa del grupo (Copayapu Nos <-> Cpy Nos, en
+  // cualquier dirección). Solo el administrador puede crear este tipo de
+  // rendición; es excluyente con esParaOtraPersona.
+  esReembolsoEntreEmpresas Boolean  @default(false)
+  empresaBeneficiaria      Empresa?
+
   status        ReportStatus @default(DRAFT)
   createdAt     DateTime     @default(now())
   submittedAt   DateTime?

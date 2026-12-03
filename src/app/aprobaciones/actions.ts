@@ -43,6 +43,16 @@ export async function reviewReportAction(
   });
   if (!report) return { error: "Rendición no encontrada o ya revisada." };
 
+  if (
+    parsed.data.decision === "APPROVED" &&
+    report.esReembolsoEntreEmpresas &&
+    parsed.data.empresa === report.empresaBeneficiaria
+  ) {
+    return {
+      error: "La empresa que paga no puede ser la misma que debe recibir el reembolso.",
+    };
+  }
+
   await prisma.expenseReport.update({
     where: { id: reportId },
     data: {
@@ -85,12 +95,18 @@ export async function reviewReportAction(
       ? ` a nombre de ${report.beneficiarioNombre} ${report.beneficiarioApellido} ${report.beneficiarioSegundoApellido}`
       : "";
     const empresaLabel = parsed.data.empresa ? empresaLabels[parsed.data.empresa] : "—";
+    const reembolsoEntreEmpresasLine = report.esReembolsoEntreEmpresas
+      ? `<p><strong>Reembolso ENTRE EMPRESAS:</strong> debe recibirlo ${
+          report.empresaBeneficiaria ? empresaLabels[report.empresaBeneficiaria] : "—"
+        }.</p>`
+      : "";
     await sendEmail({
       to: getAdminEmail(),
       subject: `Falta subir comprobante de pago - Rendición N° ${report.correlativo} - ${empresaLabel}`,
       html: `
         <p>La rendición N° ${report.correlativo} de ${report.nombre} ${report.apellido} ${report.segundoApellido} (${formatCurrency(report.totalRendido.toString())})${porTercero} fue aprobada.</p>
         <p><strong>Empresa que paga: ${empresaLabel}</strong> — usa esa cuenta para la transferencia.</p>
+        ${reembolsoEntreEmpresasLine}
         <p>Para cerrar el ciclo, sube el comprobante de la transferencia del banco como prueba de pago.</p>
         <p><a href="${baseUrl}/aprobaciones/${reportId}">Subir comprobante de pago</a></p>
       `,
@@ -223,6 +239,8 @@ export async function adminUpdateReportAction(
     beneficiarioApellido: formData.get("beneficiarioApellido"),
     beneficiarioSegundoApellido: formData.get("beneficiarioSegundoApellido"),
     beneficiarioEmail: formData.get("beneficiarioEmail"),
+    esReembolsoEntreEmpresas: formData.get("esReembolsoEntreEmpresas") || undefined,
+    empresaBeneficiaria: formData.get("empresaBeneficiaria") || undefined,
   });
   if (!headerParsed.success) {
     return { error: headerParsed.error.issues[0]?.message ?? "Revisa el encabezado." };
@@ -262,10 +280,18 @@ export async function adminUpdateReportAction(
     beneficiarioApellido,
     beneficiarioSegundoApellido,
     beneficiarioEmail,
+    esReembolsoEntreEmpresas,
+    empresaBeneficiaria,
   } = headerParsed.data;
 
   if (esParaOtraPersona && !isValidRut(finalizeParsed.data.beneficiarioRut)) {
     return { error: "El RUT de la persona a nombre de quien se rinde no es válido." };
+  }
+
+  if (esReembolsoEntreEmpresas && report.empresa && report.empresa === empresaBeneficiaria) {
+    return {
+      error: "La empresa que paga (ya definida al aprobar) no puede ser la misma que debe recibir el reembolso.",
+    };
   }
 
   const attachmentCount = await prisma.attachment.count({ where: { reportId } });
@@ -320,6 +346,8 @@ export async function adminUpdateReportAction(
         beneficiarioSegundoApellido: esParaOtraPersona ? beneficiarioSegundoApellido : null,
         beneficiarioRut: esParaOtraPersona ? formatRut(finalizeParsed.data.beneficiarioRut) : null,
         beneficiarioEmail: esParaOtraPersona && beneficiarioEmail ? beneficiarioEmail : null,
+        esReembolsoEntreEmpresas,
+        empresaBeneficiaria: esReembolsoEntreEmpresas ? empresaBeneficiaria : null,
         // El estado (Enviada/Aprobada/Rechazada/Pagada) y sus fechas
         // asociadas no cambian: esto es una corrección, no un nuevo ciclo.
       },

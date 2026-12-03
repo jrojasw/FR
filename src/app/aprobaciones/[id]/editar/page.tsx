@@ -47,6 +47,8 @@ export default async function AdminEditReportPage({
             beneficiarioSegundoApellido: report.beneficiarioSegundoApellido ?? "",
             beneficiarioEmail: report.beneficiarioEmail ?? "",
             beneficiarioRut: report.beneficiarioRut ?? "",
+            esReembolsoEntreEmpresas: report.esReembolsoEntreEmpresas,
+            empresaBeneficiaria: report.empresaBeneficiaria ?? "",
             signatureData: report.signatureData ?? "",
             items: report.items.map((item) => ({
               glosa: item.glosa,
@@ -60,6 +62,7 @@ export default async function AdminEditReportPage({
           submitAction={adminUpdateReportAction}
           submitLabel="Guardar cambios"
           submittingLabel="Guardando…"
+          isAdmin
         />
       </div>
     </div>

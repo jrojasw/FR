@@ -46,6 +46,7 @@ export function ReportEditor({
   submitAction = finalizeReportAction,
   submitLabel = "Enviar rendición",
   submittingLabel = "Enviando…",
+  isAdmin = false,
 }: {
   reportId: string;
   correlativo: number;
@@ -62,6 +63,8 @@ export function ReportEditor({
     beneficiarioSegundoApellido?: string;
     beneficiarioEmail?: string;
     beneficiarioRut?: string;
+    esReembolsoEntreEmpresas?: boolean;
+    empresaBeneficiaria?: string;
     signatureData?: string;
     items?: { glosa: string; proveedor: string; tipoDocumento: ItemRow["tipoDocumento"]; numeroDocumento: string; montoTotal: string }[];
   };
@@ -69,6 +72,9 @@ export function ReportEditor({
   submitAction?: SubmitAction;
   submitLabel?: string;
   submittingLabel?: string;
+  // Solo el administrador puede marcar una rendición como reembolso ENTRE
+  // EMPRESAS (Copayapu Nos <-> Cpy Nos) en vez de a nombre de una persona.
+  isAdmin?: boolean;
 }) {
   const router = useRouter();
   const [nombre, setNombre] = useState(initial.nombre);
@@ -89,6 +95,10 @@ export function ReportEditor({
     initial.beneficiarioEmail?.split("@")[1] ?? ""
   );
   const [beneficiarioRut, setBeneficiarioRut] = useState(initial.beneficiarioRut ?? "");
+  const [esReembolsoEntreEmpresas, setEsReembolsoEntreEmpresas] = useState(
+    initial.esReembolsoEntreEmpresas ?? false
+  );
+  const [empresaBeneficiaria, setEmpresaBeneficiaria] = useState(initial.empresaBeneficiaria ?? "");
   const [items, setItems] = useState<ItemRow[]>(initial.items?.length ? initial.items : [emptyRow()]);
   const [rut, setRut] = useState(initial.rut ?? "");
   const [signatureData, setSignatureData] = useState(initial.signatureData ?? "");
@@ -285,6 +295,10 @@ export function ReportEditor({
       );
       return;
     }
+    if (esReembolsoEntreEmpresas && !empresaBeneficiaria) {
+      failWith("Selecciona qué empresa debe recibir el reembolso.", encabezadoRef);
+      return;
+    }
     const validItems = items.filter(
       (i) => i.glosa.trim() && i.proveedor.trim() && i.numeroDocumento.trim() && i.montoTotal
     );
@@ -313,6 +327,8 @@ export function ReportEditor({
     formData.set("beneficiarioApellido", beneficiarioApellido.trim());
     formData.set("beneficiarioSegundoApellido", beneficiarioSegundoApellido.trim());
     formData.set("beneficiarioEmail", beneficiarioEmail);
+    formData.set("esReembolsoEntreEmpresas", esReembolsoEntreEmpresas ? "true" : "false");
+    formData.set("empresaBeneficiaria", empresaBeneficiaria);
     formData.set("items", JSON.stringify(validItems.map((i) => ({ ...i, montoTotal: Number(i.montoTotal) }))));
     formData.set("rut", rut.trim());
     formData.set("beneficiarioRut", beneficiarioRut.trim());
@@ -368,9 +384,12 @@ export function ReportEditor({
           <div className="mt-2 flex gap-2">
             <button
               type="button"
-              onClick={() => setEsParaOtraPersona(false)}
+              onClick={() => {
+                setEsParaOtraPersona(false);
+                setEsReembolsoEntreEmpresas(false);
+              }}
               className={`rounded-md border px-4 py-1.5 text-sm font-medium ${
-                !esParaOtraPersona
+                !esParaOtraPersona && !esReembolsoEntreEmpresas
                   ? "border-slate-900 bg-slate-900 text-white"
                   : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
               }`}
@@ -379,7 +398,10 @@ export function ReportEditor({
             </button>
             <button
               type="button"
-              onClick={() => setEsParaOtraPersona(true)}
+              onClick={() => {
+                setEsParaOtraPersona(true);
+                setEsReembolsoEntreEmpresas(false);
+              }}
               className={`rounded-md border px-4 py-1.5 text-sm font-medium ${
                 esParaOtraPersona
                   ? "border-slate-900 bg-slate-900 text-white"
@@ -388,6 +410,22 @@ export function ReportEditor({
             >
               Sí
             </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEsParaOtraPersona(false);
+                  setEsReembolsoEntreEmpresas(true);
+                }}
+                className={`rounded-md border px-4 py-1.5 text-sm font-medium ${
+                  esReembolsoEntreEmpresas
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                Entre empresas
+              </button>
+            )}
           </div>
         </div>
 
@@ -530,6 +568,34 @@ export function ReportEditor({
                   />
                 </div>
               </div>
+            </div>
+          </>
+        )}
+
+        {esReembolsoEntreEmpresas && (
+          <>
+            <p className="mt-5 text-xs font-medium uppercase tracking-wide text-slate-500">
+              Reembolso entre empresas
+            </p>
+            <div className="mt-2 max-w-xs">
+              <label htmlFor="empresaBeneficiaria" className="block text-sm font-medium text-slate-700">
+                Empresa que debe recibir el reembolso
+              </label>
+              <select
+                id="empresaBeneficiaria"
+                value={empresaBeneficiaria}
+                onChange={(e) => setEmpresaBeneficiaria(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-slate-500 focus:outline-none"
+              >
+                <option value="" disabled>
+                  Selecciona una empresa
+                </option>
+                <option value="CPY_NOS">CPY Nos</option>
+                <option value="COPAYAPU_NOS">Copayapu Nos</option>
+              </select>
+              <p className="mt-1 text-xs text-slate-500">
+                La otra empresa es la que pagó y debe devolver la plata; lo confirma el Aprobador al aprobar.
+              </p>
             </div>
           </>
         )}

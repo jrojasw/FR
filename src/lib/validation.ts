@@ -25,8 +25,31 @@ export const createReportSchema = z
     beneficiarioApellido: z.string().trim().optional().default(""),
     beneficiarioSegundoApellido: z.string().trim().optional().default(""),
     beneficiarioEmail: z.string().trim().optional().default(""),
+    esReembolsoEntreEmpresas: z
+      .enum(["true", "false"])
+      .optional()
+      .default("false")
+      .transform((v) => v === "true"),
+    empresaBeneficiaria: z.enum(["CPY_NOS", "COPAYAPU_NOS"]).optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.esReembolsoEntreEmpresas) {
+      if (data.esParaOtraPersona) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["esReembolsoEntreEmpresas"],
+          message: "Un reembolso entre empresas no puede ser también a nombre de otra persona.",
+        });
+      }
+      if (!data.empresaBeneficiaria) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["empresaBeneficiaria"],
+          message: "Selecciona qué empresa debe recibir el reembolso.",
+        });
+      }
+      return;
+    }
     if (!data.esParaOtraPersona) return;
     if (data.beneficiarioNombre.length < 2) {
       ctx.addIssue({ code: "custom", path: ["beneficiarioNombre"], message: "Nombre de la persona muy corto" });

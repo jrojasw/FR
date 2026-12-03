@@ -27,6 +27,8 @@ export type ReportViewData = {
   beneficiarioSegundoApellido: string | null;
   beneficiarioRut: string | null;
   beneficiarioEmail: string | null;
+  esReembolsoEntreEmpresas: boolean;
+  empresaBeneficiaria: string | null;
   signatureData: string | null;
   status: string;
   submittedAt: Date | null;
@@ -98,6 +100,18 @@ export function ReportView({ report, actions }: { report: ReportViewData; action
             {report.beneficiarioEmail ? (
               <p className="text-sm text-slate-600">{report.beneficiarioEmail}</p>
             ) : null}
+          </div>
+        )}
+
+        {report.esReembolsoEntreEmpresas && (
+          <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3">
+            <p className="text-xs uppercase text-amber-700">Reembolso entre empresas</p>
+            <p className="mt-1 text-sm font-medium text-slate-900">
+              Debe recibirlo:{" "}
+              {report.empresaBeneficiaria
+                ? empresaLabels[report.empresaBeneficiaria] ?? report.empresaBeneficiaria
+                : "—"}
+            </p>
           </div>
         )}
       </section>

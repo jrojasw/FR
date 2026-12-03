@@ -5,7 +5,7 @@ import PDFDocument from "pdfkit";
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
 import sharp from "sharp";
 import { readAttachmentFile } from "@/lib/storage";
-import { formatCurrency, formatDate, documentTypeLabels, reportStatusLabels } from "@/lib/format";
+import { formatCurrency, formatDate, documentTypeLabels, reportStatusLabels, empresaLabels } from "@/lib/format";
 
 const CONTENT_WIDTH_PX = 495; // A4 usable width at 50pt margins (595.28 - 2*50)
 const SIGNATURE_WIDTH_PX = 260;
@@ -27,6 +27,8 @@ type ReportForPdf = {
   beneficiarioSegundoApellido: string | null;
   beneficiarioRut: string | null;
   beneficiarioEmail: string | null;
+  esReembolsoEntreEmpresas: boolean;
+  empresaBeneficiaria: string | null;
   signatureData: string | null;
   totalRendido: { toString(): string };
   montoReembolso: { toString(): string };
@@ -321,6 +323,25 @@ export async function buildReportPdf(report: ReportForPdf): Promise<Buffer> {
         ],
         ["RUT", report.beneficiarioRut ?? "—"],
         ...(report.beneficiarioEmail ? [["Correo", report.beneficiarioEmail]] : []),
+      ]
+    );
+  }
+
+  if (report.esReembolsoEntreEmpresas) {
+    sectionHeading(doc, "Reembolso entre empresas");
+    drawTable(
+      doc,
+      [
+        { header: "Campo", width: 130 },
+        { header: "Valor", width: CONTENT_WIDTH_PX - 130 },
+      ],
+      [
+        [
+          "Debe recibirlo",
+          report.empresaBeneficiaria
+            ? (empresaLabels[report.empresaBeneficiaria] ?? report.empresaBeneficiaria)
+            : "—",
+        ],
       ]
     );
   }

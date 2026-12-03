@@ -17,6 +17,7 @@ type ExportRow = {
   montoReembolso: number;
   estado: string;
   empresa: string;
+  empresaBeneficiaria: string;
   adjuntos: number;
   fechaPago: string;
   certificadoPago: string;
@@ -36,6 +37,7 @@ const COLUMNS: { key: keyof ExportRow; header: string }[] = [
   { key: "montoReembolso", header: "Reembolso correspondiente" },
   { key: "estado", header: "Estado" },
   { key: "empresa", header: "Empresa que paga" },
+  { key: "empresaBeneficiaria", header: "Empresa beneficiaria (reembolso entre empresas)" },
   { key: "adjuntos", header: "N° adjuntos" },
   { key: "fechaPago", header: "Fecha de pago" },
   { key: "certificadoPago", header: "Certificado de pago" },
@@ -54,6 +56,9 @@ export function buildExportRows(reports: RegistryReport[]): ExportRow[] {
       montoReembolso: Number(report.montoReembolso.toString()),
       estado: reportStatusLabels[report.status] ?? report.status,
       empresa: report.empresa ? (empresaLabels[report.empresa] ?? report.empresa) : "",
+      empresaBeneficiaria: report.empresaBeneficiaria
+        ? (empresaLabels[report.empresaBeneficiaria] ?? report.empresaBeneficiaria)
+        : "",
       adjuntos: report.attachments.length,
       fechaPago: report.paidAt ? report.paidAt.toISOString().slice(0, 10) : "",
       certificadoPago: report.paymentCertificateName ?? "",

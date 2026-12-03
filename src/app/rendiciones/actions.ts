@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { sendEmail } from "@/lib/email";
 import { getApproverEmail, getAdminEmail } from "@/lib/roles";
-import { formatCurrency, formatDate, documentTypeLabels } from "@/lib/format";
+import { formatCurrency, formatDate, documentTypeLabels, empresaLabels } from "@/lib/format";
 import { computeTotals } from "@/lib/reports";
 import { isValidRut, formatRut } from "@/lib/rut";
 import { createUploadTicket } from "@/lib/mobile-handoff";
@@ -105,9 +105,14 @@ export async function finalizeReportAction(
     beneficiarioApellido: formData.get("beneficiarioApellido"),
     beneficiarioSegundoApellido: formData.get("beneficiarioSegundoApellido"),
     beneficiarioEmail: formData.get("beneficiarioEmail"),
+    esReembolsoEntreEmpresas: formData.get("esReembolsoEntreEmpresas") || undefined,
+    empresaBeneficiaria: formData.get("empresaBeneficiaria") || undefined,
   });
   if (!headerParsed.success) {
     return { error: headerParsed.error.issues[0]?.message ?? "Revisa el encabezado." };
+  }
+  if (headerParsed.data.esReembolsoEntreEmpresas && session.role !== "ADMIN") {
+    return { error: "Solo el administrador puede crear un reembolso entre empresas." };
   }
 
   let itemsRaw: unknown;
@@ -144,6 +149,8 @@ export async function finalizeReportAction(
     beneficiarioApellido,
     beneficiarioSegundoApellido,
     beneficiarioEmail,
+    esReembolsoEntreEmpresas,
+    empresaBeneficiaria,
   } = headerParsed.data;
 
   if (esParaOtraPersona && !isValidRut(finalizeParsed.data.beneficiarioRut)) {
@@ -205,6 +212,8 @@ export async function finalizeReportAction(
         beneficiarioSegundoApellido: esParaOtraPersona ? beneficiarioSegundoApellido : null,
         beneficiarioRut: esParaOtraPersona ? formatRut(finalizeParsed.data.beneficiarioRut) : null,
         beneficiarioEmail: esParaOtraPersona && beneficiarioEmail ? beneficiarioEmail : null,
+        esReembolsoEntreEmpresas,
+        empresaBeneficiaria: esReembolsoEntreEmpresas ? empresaBeneficiaria : null,
         status: "SUBMITTED",
         submittedAt: new Date(),
       },
@@ -245,16 +254,20 @@ export async function finalizeReportAction(
   const nombreCompleto = `${nombre} ${apellido} ${segundoApellido}`.trim();
   const nombreBeneficiario = `${beneficiarioNombre} ${beneficiarioApellido} ${beneficiarioSegundoApellido}`.trim();
   const porTercero = esParaOtraPersona ? `<li>A nombre de: ${nombreBeneficiario}</li>` : "";
+  const porEmpresa = esReembolsoEntreEmpresas
+    ? `<li><strong>Reembolso ENTRE EMPRESAS:</strong> debe recibirlo ${empresaLabels[empresaBeneficiaria ?? ""] ?? empresaBeneficiaria}.</li>`
+    : "";
 
   await sendEmail({
     to: [getApproverEmail(), getAdminEmail()],
     subject: `Nueva rendición N° ${report.correlativo} de ${nombreCompleto}`,
     html: `
-      <p>${nombreCompleto} (${cargo}) envió una rendición de fondos para tu revisión${esParaOtraPersona ? ` a nombre de ${nombreBeneficiario}` : ""}.</p>
+      <p>${nombreCompleto} (${cargo}) envió una rendición de fondos para tu revisión${esParaOtraPersona ? ` a nombre de ${nombreBeneficiario}` : ""}${esReembolsoEntreEmpresas ? " (reembolso entre empresas)" : ""}.</p>
       <ul>
         <li>Correlativo: N° ${report.correlativo}</li>
         <li>Fecha: ${formatDate(new Date(fecha))}</li>
         ${porTercero}
+        ${porEmpresa}
       </ul>
       <p>Documentos:</p>
       <ul>${itemsHtml}</ul>
