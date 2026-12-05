@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth";
 import { canViewRegistry } from "@/lib/roles";
-import { fetchRegistryReports } from "@/lib/registry";
+import { fetchRegistryReports, sortReports, type RegistrySortField, type RegistrySortDirection } from "@/lib/registry";
 import { buildExportRows, buildXlsxBuffer, buildCsv } from "@/lib/export";
-import type { ReportStatus } from "@/generated/prisma/enums";
+import type { ReportStatus, Empresa } from "@/generated/prisma/enums";
 
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -18,9 +18,13 @@ export async function GET(request: NextRequest) {
   const month = searchParams.get("month") ? Number(searchParams.get("month")) : undefined;
   const statusParam = searchParams.get("status");
   const status = statusParam && statusParam !== "ALL" ? (statusParam as ReportStatus) : undefined;
+  const empresaParam = searchParams.get("empresa");
+  const empresa = empresaParam && empresaParam !== "ALL" ? (empresaParam as Empresa) : undefined;
+  const sortField = (searchParams.get("sort") as RegistrySortField) || "fecha";
+  const sortDirection: RegistrySortDirection = searchParams.get("dir") === "asc" ? "asc" : "desc";
 
-  const reports = await fetchRegistryReports({ year, month, status });
-  const rows = buildExportRows(reports);
+  const reports = await fetchRegistryReports({ year, month, status, empresa });
+  const rows = buildExportRows(sortReports(reports, sortField, sortDirection));
 
   if (formato === "csv") {
     const csv = buildCsv(rows);

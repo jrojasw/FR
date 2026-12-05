@@ -9,10 +9,16 @@ export function EmailRegistryForm({
   year,
   month,
   status,
+  empresa,
+  sort,
+  dir,
 }: {
   year?: string;
   month?: string;
   status?: string;
+  empresa?: string;
+  sort?: string;
+  dir?: string;
 }) {
   const [state, formAction, pending] = useActionState(sendRegistryEmailAction, initialState);
 
@@ -21,6 +27,9 @@ export function EmailRegistryForm({
       {year ? <input type="hidden" name="year" value={year} /> : null}
       {month ? <input type="hidden" name="month" value={month} /> : null}
       {status ? <input type="hidden" name="status" value={status} /> : null}
+      {empresa ? <input type="hidden" name="empresa" value={empresa} /> : null}
+      {sort ? <input type="hidden" name="sort" value={sort} /> : null}
+      {dir ? <input type="hidden" name="dir" value={dir} /> : null}
       <div>
         <label htmlFor="to" className="block text-xs font-medium text-slate-700">
           Enviar por correo a

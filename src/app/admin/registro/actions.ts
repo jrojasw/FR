@@ -5,9 +5,9 @@ import { requireRole } from "@/lib/auth";
 import { sendEmail } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
 import { deleteAttachmentFile } from "@/lib/storage";
-import { fetchRegistryReports } from "@/lib/registry";
+import { fetchRegistryReports, sortReports, type RegistrySortField, type RegistrySortDirection } from "@/lib/registry";
 import { buildExportRows, buildXlsxBuffer } from "@/lib/export";
-import type { ReportStatus } from "@/generated/prisma/enums";
+import type { ReportStatus, Empresa } from "@/generated/prisma/enums";
 
 export type SendRegistryEmailState = {
   error?: string;
@@ -29,9 +29,13 @@ export async function sendRegistryEmailAction(
   const month = formData.get("month") ? Number(formData.get("month")) : undefined;
   const statusParam = String(formData.get("status") ?? "");
   const status = statusParam && statusParam !== "ALL" ? (statusParam as ReportStatus) : undefined;
+  const empresaParam = String(formData.get("empresa") ?? "");
+  const empresa = empresaParam && empresaParam !== "ALL" ? (empresaParam as Empresa) : undefined;
+  const sortField = (formData.get("sort") as RegistrySortField) || "fecha";
+  const sortDirection: RegistrySortDirection = formData.get("dir") === "asc" ? "asc" : "desc";
 
-  const reports = await fetchRegistryReports({ year, month, status });
-  const rows = buildExportRows(reports);
+  const reports = await fetchRegistryReports({ year, month, status, empresa });
+  const rows = buildExportRows(sortReports(reports, sortField, sortDirection));
   const buffer = await buildXlsxBuffer(rows);
 
   await sendEmail({
