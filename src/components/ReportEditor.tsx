@@ -185,20 +185,29 @@ export function ReportEditor({
     const person = await lookupPersonByRutAction(value);
     if (!person) return;
 
-    let filledSomething = false;
-    if (person.nombre && !nombre.trim()) {
-      setNombre(person.nombre);
-      filledSomething = true;
+    // Se usa la forma funcional de los setState (no el valor ya leído más
+    // arriba) porque esta respuesta llega después de una espera de red: si
+    // para entonces ya se escribió el campo a mano, lo que importa es el
+    // valor MÁS RECIENTE, no el que había al salir del RUT. De lo contrario
+    // se puede pisar o mezclar lo recién escrito con lo autocompletado.
+    const hadSomethingToFill =
+      (Boolean(person.nombre) && !nombre.trim()) ||
+      (Boolean(person.apellido) && !apellido.trim()) ||
+      (Boolean(person.segundoApellido) && !segundoApellido.trim());
+
+    if (person.nombre) {
+      const nombreSugerido = person.nombre;
+      setNombre((current) => (current.trim() ? current : nombreSugerido));
     }
-    if (person.apellido && !apellido.trim()) {
-      setApellido(person.apellido);
-      filledSomething = true;
+    if (person.apellido) {
+      const apellidoSugerido = person.apellido;
+      setApellido((current) => (current.trim() ? current : apellidoSugerido));
     }
-    if (person.segundoApellido && !segundoApellido.trim()) {
-      setSegundoApellido(person.segundoApellido);
-      filledSomething = true;
+    if (person.segundoApellido) {
+      const segundoApellidoSugerido = person.segundoApellido;
+      setSegundoApellido((current) => (current.trim() ? current : segundoApellidoSugerido));
     }
-    if (filledSomething) {
+    if (hadSomethingToFill) {
       setOwnRutLookupNotice("Se completaron nombre y apellidos de una rendición anterior con este mismo RUT.");
     }
   }
@@ -212,28 +221,37 @@ export function ReportEditor({
     const person = await lookupPersonByRutAction(value);
     if (!person) return;
 
-    let filledSomething = false;
-    if (person.nombre && !beneficiarioNombre.trim()) {
-      setBeneficiarioNombre(person.nombre);
-      filledSomething = true;
+    // Misma razón que en handleRutBlur: se usa la forma funcional de los
+    // setState para no pisar ni mezclar lo escrito a mano mientras se
+    // esperaba la respuesta del servidor.
+    const hadSomethingToFill =
+      (Boolean(person.nombre) && !beneficiarioNombre.trim()) ||
+      (Boolean(person.apellido) && !beneficiarioApellido.trim()) ||
+      (Boolean(person.segundoApellido) && !beneficiarioSegundoApellido.trim()) ||
+      (Boolean(person.email) && !beneficiarioEmailUsuario.trim() && !beneficiarioEmailProveedor.trim());
+
+    if (person.nombre) {
+      const nombreSugerido = person.nombre;
+      setBeneficiarioNombre((current) => (current.trim() ? current : nombreSugerido));
     }
-    if (person.apellido && !beneficiarioApellido.trim()) {
-      setBeneficiarioApellido(person.apellido);
-      filledSomething = true;
+    if (person.apellido) {
+      const apellidoSugerido = person.apellido;
+      setBeneficiarioApellido((current) => (current.trim() ? current : apellidoSugerido));
     }
-    if (person.segundoApellido && !beneficiarioSegundoApellido.trim()) {
-      setBeneficiarioSegundoApellido(person.segundoApellido);
-      filledSomething = true;
+    if (person.segundoApellido) {
+      const segundoApellidoSugerido = person.segundoApellido;
+      setBeneficiarioSegundoApellido((current) => (current.trim() ? current : segundoApellidoSugerido));
     }
-    if (person.email && !beneficiarioEmailUsuario.trim() && !beneficiarioEmailProveedor.trim()) {
-      const [usuario, proveedor] = person.email.split("@");
-      if (usuario && proveedor) {
-        setBeneficiarioEmailUsuario(usuario);
-        setBeneficiarioEmailProveedor(proveedor);
-        filledSomething = true;
+    if (person.email) {
+      const [usuarioSugerido, proveedorSugerido] = person.email.split("@");
+      if (usuarioSugerido) {
+        setBeneficiarioEmailUsuario((current) => (current.trim() ? current : usuarioSugerido));
+      }
+      if (proveedorSugerido) {
+        setBeneficiarioEmailProveedor((current) => (current.trim() ? current : proveedorSugerido));
       }
     }
-    if (filledSomething) {
+    if (hadSomethingToFill) {
       setRutLookupNotice("Se completaron nombre y correo de una rendición anterior con este mismo RUT.");
     }
   }
